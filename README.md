@@ -1,12 +1,18 @@
-# breakd
+# hyprbreathe
 
-Break reminders for Hyprland on Wayland.
+hyprbreathe is an opinitiated version of [breakd](https://github.com/simonwinther/breakd)
+with more **strictness** and specifically encouraging the user
+to practice **mindful breathing**.
 
-## Why should I use this instead of [Stretchly](https://github.com/hovancik/stretchly)?
+Bringing more awareness, the user will naturally also use the breaks
+to stretch, drink water or simply take a mental rest.
 
-Stretchly: about 408 MB across three Electron processes. `breakd`: 29 MB.
-
-![Stretchly using about 408 MB of memory while breakd uses 29 MB](docs/assets/breakd-vs-stretchly-memory.png)
+Also, one specifically _optional_ feature is not a simple reminder but
+it will block the user of using the computer for the rest of the day
+(even on reboot) after a long time (e.g.: 8 hours, configurable) of screen time.
+This is of course not for everyone but for those who don't want to make
+screens the main part of their day, rather having it as a tool for whatever
+which is just a small slice of their lives.
 
 ## Install
 
