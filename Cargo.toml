@@ -1,5 +1,5 @@
 [package]
-name = "breakd"
+name = "hyprbreathe"
 version = "0.1.12"
 edition.workspace = true
 license.workspace = true
@@ -28,12 +28,12 @@ rust-version = "1.92"
 
 [dependencies]
 anyhow.workspace = true
-breakd-config = { path = "crates/config" }
-breakd-core = { path = "crates/core" }
-breakd-daemon = { path = "crates/daemon" }
-breakd-ipc = { path = "crates/ipc" }
-breakd-settings = { path = "crates/settings" }
-breakd-wayland-overlay = { path = "crates/wayland-overlay" }
+hyprbreathe-config = { path = "crates/config" }
+hyprbreathe-core = { path = "crates/core" }
+hyprbreathe-daemon = { path = "crates/daemon" }
+hyprbreathe-ipc = { path = "crates/ipc" }
+hyprbreathe-settings = { path = "crates/settings" }
+hyprbreathe-wayland-overlay = { path = "crates/wayland-overlay" }
 clap.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

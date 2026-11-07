@@ -1,12 +1,12 @@
 [package]
-name = "breakd-coop"
+name = "hyprbreathe-coop"
 version = "0.1.12"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-breakd-core = { path = "../core" }
+hyprbreathe-core = { path = "../core" }
 serde.workspace = true
 thiserror.workspace = true
 uuid.workspace = true

@@ -21,12 +21,12 @@ which is just a small slice of their lives.
 Install the AUR package and start the user service:
 
 ```bash
-yay -S breakd
-systemctl --user enable --now breakd.service
-breakd status
+yay -S hyprbreathe
+systemctl --user enable --now hyprbreathe.service
+hyprbreathe status
 ```
 
-`breakd` runs as your user. It does not need root access or access to `/dev/input`.
+`hyprbreathe` runs as your user. It does not need root access or access to `/dev/input`.
 
 ### NixOS
 
@@ -34,24 +34,24 @@ Add the flake and enable its NixOS module:
 
 ```nix
 {
-  inputs.breakd.url = "github:simonwinther/breakd";
+  inputs.hyprbreathe.url = "github:PedrobyJoao/hyprbreathe";
 
-  outputs = { nixpkgs, breakd, ... }: {
+  outputs = { nixpkgs, hyprbreathe, ... }: {
     nixosConfigurations.my-host = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
       modules = [
-        breakd.nixosModules.default
-        ({ ... }: { services.breakd.enable = true; })
+        hyprbreathe.nixosModules.default
+        ({ ... }: { services.hyprbreathe.enable = true; })
       ];
     };
   };
 }
 ```
 
-Update the `breakd` input when a new release is available, then rebuild:
+Update the `hyprbreathe` input when a new release is available, then rebuild:
 
 ```bash
-nix flake update breakd
+nix flake update hyprbreathe
 sudo nixos-rebuild switch --flake .#my-host
 ```
 
@@ -59,8 +59,8 @@ For a non-declarative installation, install the package directly and enable its
 user service:
 
 ```bash
-nix profile install github:simonwinther/breakd
-systemctl --user enable --now breakd.service
+nix profile install github:PedrobyJoao/hyprbreathe
+systemctl --user enable --now hyprbreathe.service
 ```
 
 The desktop package stays separate from the optional relay package. A NixOS
@@ -68,7 +68,7 @@ machine that will host co-op rooms can enable the small system service without
 installing the GTK desktop application:
 
 ```nix
-services.breakd-relay = {
+services.hyprbreathe-relay = {
   enable = true;
   listen = "127.0.0.1:8787";
   maxRoomSize = 8;
@@ -77,14 +77,14 @@ services.breakd-relay = {
 ```
 
 Expose that private listener through a TLS reverse proxy before using it over
-the internet. The package is also available directly as `.#breakd-relay`.
+the internet. The package is also available directly as `.#hyprbreathe-relay`.
 
 ## Configure
 
-`breakd` works without a configuration file. To change the defaults:
+`hyprbreathe` works without a configuration file. To change the defaults:
 
 ```bash
-breakd settings
+hyprbreathe settings
 ```
 
 The settings window covers scheduling, break actions, strict mode, display
@@ -93,18 +93,18 @@ before saving and reloads the running daemon. Advanced monitor, recovery,
 message, and logging options remain available in TOML:
 
 ```bash
-mkdir -p ~/.config/breakd
-breakd example-config > ~/.config/breakd/config.toml
-$EDITOR ~/.config/breakd/config.toml
-breakd reload
+mkdir -p ~/.config/hyprbreathe
+hyprbreathe example-config > ~/.config/hyprbreathe/config.toml
+$EDITOR ~/.config/hyprbreathe/config.toml
+hyprbreathe reload
 ```
 
 The default schedule is a 20-second mini break every 10 minutes, a 5-minute long break every 30 minutes after 2 completed mini breaks, and a 30-minute rest break every 2 hours after 2 completed long breaks. Durations accept values such as `20s`, `7m 30s`, `1h`, and `1h 15m`.
 
-Most changes take effect after `breakd reload`. Restart the service after changing `[idle]` or `[logging]`:
+Most changes take effect after `hyprbreathe reload`. Restart the service after changing `[idle]` or `[logging]`:
 
 ```bash
-systemctl --user restart breakd.service
+systemctl --user restart hyprbreathe.service
 ```
 
 ### Strict mode
@@ -115,9 +115,9 @@ Set `strict.mode` to one of these values:
 - `delay`: skip and postpone are still available immediately; `strict.minimum_visible` only delays the pause and reset loopholes.
 - `entire`: skip and postpone are locked for the whole break (`allow_postpone_during_lockout` still permits postponing).
 
-Set `strict.inhibit_shortcuts = true` to request standard Wayland shortcut inhibition while the overlay is active. With `hyprland.submap_fallback = true`, the daemon also enters a temporary Hyprland `breakd` submap because layer surfaces do not reliably suppress compositor bindings on every Hyprland version. The submap is registered at runtime, checked throughout the break, and reset when the break or daemon exits.
+Set `strict.inhibit_shortcuts = true` to request standard Wayland shortcut inhibition while the overlay is active. With `hyprland.submap_fallback = true`, the daemon also enters a temporary Hyprland `hyprbreathe` submap because layer surfaces do not reliably suppress compositor bindings on every Hyprland version. The submap is registered at runtime, checked throughout the break, and reset when the break or daemon exits.
 
-This blocks normal Hyprland bindings, including the `SUPER+1..9` workspace bindings. It does not change or unbind them. If the daemon is forcibly killed, its systemd restart resets a stale `breakd` submap. The manual recovery command is `hyprctl dispatch submap reset`.
+This blocks normal Hyprland bindings, including the `SUPER+1..9` workspace bindings. It does not change or unbind them. If the daemon is forcibly killed, its systemd restart resets a stale `hyprbreathe` submap. The manual recovery command is `hyprctl dispatch submap reset`.
 
 ### Skip and postponement
 
@@ -163,7 +163,7 @@ sound = "warm-rise"
 
 The bundled sound choices are `warm-rise`, `soft-bloom`, `deep-halo`, and
 `clean-chime`. You can select the sound and enable manual resume under Actions in
-`breakd settings`. While the overlay is waiting at zero, it captures the
+`hyprbreathe settings`. While the overlay is waiting at zero, it captures the
 confirmation even when normal pointer input is set to `controls` or `none`. The
 selected sound plays when the countdown reaches zero with either manual or
 automatic resume.
@@ -185,29 +185,29 @@ Co-op mode lets one host own the schedule while guests mirror its next break,
 active break, pause state, and permitted actions. Each computer still renders
 its own native overlay with its own monitor and message settings.
 
-Open `breakd settings` and select **Collaboration** to host, copy an invite,
+Open `hyprbreathe settings` and select **Collaboration** to host, copy an invite,
 join, leave, and inspect the live room status without using the terminal. A
 Tailscale host can enter a MagicDNS name and port such as
-`lambda-1.example.ts.net:8787`; breakd turns it into the relay URL automatically.
+`lambda-1.example.ts.net:8787`; hyprbreathe turns it into the relay URL automatically.
 The relay still needs to be running and reachable on that address.
 
 Start the relay on a server (or use a relay you trust), then create a room:
 
 ```bash
-breakd coop host --relay wss://breaks.example.net/ws
+hyprbreathe coop host --relay wss://breaks.example.net/ws
 ```
 
 Send the printed invite to your friend. They join by quoting the complete value:
 
 ```bash
-breakd coop join 'wss://breaks.example.net/ws#breakd=<room-token>'
-breakd coop status
+hyprbreathe coop join 'wss://breaks.example.net/ws#hyprbreathe=<room-token>'
+hyprbreathe coop status
 ```
 
 When using Tailscale, use the host's MagicDNS name in the relay URL rather than
 its numeric `100.x.y.z` address. A machine shared between tailnets can appear
 under different Tailscale IPv4 addresses to its owner and guest; MagicDNS maps
-the same hostname correctly for both. The invite is consumed by `breakd coop
+the same hostname correctly for both. The invite is consumed by `hyprbreathe coop
 join` and will not join a room when opened in a browser.
 
 The host remains authoritative for anything that coordinates the room: cadence,
@@ -223,7 +223,7 @@ display mode, opacity, pointer behavior, messages, completion sound, and tray
 preference. Both systems should have normal network time synchronization enabled
 because scheduled starts use absolute timestamps. If snapshots stop for 10
 seconds, the guest starts a fresh local schedule; reconnecting adopts the host
-again. Leave at any time with `breakd coop leave`.
+again. Leave at any time with `hyprbreathe coop leave`.
 
 The relay has no database, accounts, schedule engine, or desktop dependencies.
 It retains only the latest snapshot while a host is connected. Room tokens are
@@ -245,7 +245,7 @@ details.
 
 ## Monitors
 
-Run `breakd outputs` to list connected monitors and their stable identifiers:
+Run `hyprbreathe outputs` to list connected monitors and their stable identifiers:
 
 ```text
 edid:<make>:<model>:<serial>
@@ -273,30 +273,30 @@ keyboard_mode = "on-demand"
 opacity = 0.88
 ```
 
-If a configured monitor is unavailable, `breakd` follows the entries in `display.fallback`.
+If a configured monitor is unavailable, `hyprbreathe` follows the entries in `display.fallback`.
 
 ## Commands
 
 ```text
-breakd status [--json]
-breakd pause [30m]
-breakd resume
-breakd reset
-breakd skip
-breakd postpone
-breakd mini
-breakd long
-breakd rest
-breakd toggle
-breakd reload
-breakd outputs [--json]
-breakd doctor [--json]
-breakd coop host --relay <ws://-or-wss://-url>
-breakd coop join '<invite>'
-breakd coop status [--json]
-breakd coop leave
-breakd settings
-breakd example-config
+hyprbreathe status [--json]
+hyprbreathe pause [30m]
+hyprbreathe resume
+hyprbreathe reset
+hyprbreathe skip
+hyprbreathe postpone
+hyprbreathe mini
+hyprbreathe long
+hyprbreathe rest
+hyprbreathe toggle
+hyprbreathe reload
+hyprbreathe outputs [--json]
+hyprbreathe doctor [--json]
+hyprbreathe coop host --relay <ws://-or-wss://-url>
+hyprbreathe coop join '<invite>'
+hyprbreathe coop status [--json]
+hyprbreathe coop leave
+hyprbreathe settings
+hyprbreathe example-config
 ```
 
 `skip` and `postpone` follow the active strict-mode and postpone settings.
@@ -306,20 +306,20 @@ breakd example-config
 Any Hyprland binding can call the CLI. For Hyprland 0.55+ Lua configuration, mark break controls as both `dont_inhibit` and `submap_universal` so they remain available under standard shortcut inhibition and the Hyprland submap fallback. The scheduler still enforces strict mode and per-break action policy:
 
 ```lua
-local breakd_flags = { dont_inhibit = true, submap_universal = true }
-hl.bind("SUPER + SHIFT + B", hl.dsp.exec_cmd("breakd toggle"), breakd_flags)
-hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("breakd skip"), breakd_flags)
-hl.bind("SUPER + SHIFT + P", hl.dsp.exec_cmd("breakd postpone"), breakd_flags)
-hl.bind("SUPER + SHIFT + M", hl.dsp.exec_cmd("breakd mini"), breakd_flags)
-hl.bind("SUPER + SHIFT + L", hl.dsp.exec_cmd("breakd long"), breakd_flags)
-hl.bind("SUPER + SHIFT + R", hl.dsp.exec_cmd("breakd rest"), breakd_flags)
+local hyprbreathe_flags = { dont_inhibit = true, submap_universal = true }
+hl.bind("SUPER + SHIFT + B", hl.dsp.exec_cmd("hyprbreathe toggle"), hyprbreathe_flags)
+hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("hyprbreathe skip"), hyprbreathe_flags)
+hl.bind("SUPER + SHIFT + P", hl.dsp.exec_cmd("hyprbreathe postpone"), hyprbreathe_flags)
+hl.bind("SUPER + SHIFT + M", hl.dsp.exec_cmd("hyprbreathe mini"), hyprbreathe_flags)
+hl.bind("SUPER + SHIFT + L", hl.dsp.exec_cmd("hyprbreathe long"), hyprbreathe_flags)
+hl.bind("SUPER + SHIFT + R", hl.dsp.exec_cmd("hyprbreathe rest"), hyprbreathe_flags)
 ```
 
 An optional layer rule disables overlay animations:
 
 ```lua
 hl.layer_rule({
-  match = { namespace = "^breakd-overlay$" },
+  match = { namespace = "^hyprbreathe-overlay$" },
   no_anim = true,
 })
 ```
@@ -336,10 +336,10 @@ hyprctl configerrors
 Check the daemon, desktop integrations, and monitor detection:
 
 ```bash
-breakd doctor
-breakd outputs
-systemctl --user status breakd.service
-journalctl --user -u breakd.service -f
+hyprbreathe doctor
+hyprbreathe outputs
+systemctl --user status hyprbreathe.service
+journalctl --user -u hyprbreathe.service -f
 ```
 
 If the service cannot see the Wayland or Hyprland environment, import the session variables and restart it:
@@ -347,29 +347,29 @@ If the service cannot see the Wayland or Hyprland environment, import the sessio
 ```bash
 systemctl --user import-environment \
   WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS
-systemctl --user restart breakd.service
+systemctl --user restart hyprbreathe.service
 ```
 
 ## Development instance
 
 Use the development launcher to run the working tree alongside an installed
-`breakd` service:
+`hyprbreathe` service:
 
 ```bash
 # Terminal 1: build and start the isolated development daemon
-./scripts/breakd-dev
+./scripts/hyprbreathe-dev
 
 # Terminal 2: control that daemon
-./scripts/breakd-dev settings
-./scripts/breakd-dev mini
-./scripts/breakd-dev status --json
+./scripts/hyprbreathe-dev settings
+./scripts/hyprbreathe-dev mini
+./scripts/hyprbreathe-dev status --json
 ```
 
-The launcher builds the debug binary and selects the `breakd-dev` instance. It
+The launcher builds the debug binary and selects the `hyprbreathe-dev` instance. It
 uses separate configuration, state, IPC, GTK, tray, overlay, notification, and
 Hyprland identities, so the installed service does not need to be stopped or
 restarted. Development settings are stored in
-`~/.config/breakd-dev/config.toml`.
+`~/.config/hyprbreathe-dev/config.toml`.
 
 Production and development break overlays can still appear at the same time if
 both schedules become due.
@@ -386,15 +386,15 @@ cargo build --locked --release
 Install the binary and user service:
 
 ```bash
-install -Dm755 target/release/breakd ~/.local/bin/breakd
-install -Dm644 packaging/systemd/breakd-local.service \
-  ~/.config/systemd/user/breakd.service
-install -Dm644 packaging/io.github.simonwinther.breakd.settings.desktop \
-  ~/.local/share/applications/io.github.simonwinther.breakd.settings.desktop
-install -Dm644 crates/platform-linux/assets/*.oga -t ~/.local/share/breakd
+install -Dm755 target/release/hyprbreathe ~/.local/bin/hyprbreathe
+install -Dm644 packaging/systemd/hyprbreathe-local.service \
+  ~/.config/systemd/user/hyprbreathe.service
+install -Dm644 packaging/io.github.PedrobyJoao.hyprbreathe.settings.desktop \
+  ~/.local/share/applications/io.github.PedrobyJoao.hyprbreathe.settings.desktop
+install -Dm644 crates/platform-linux/assets/*.oga -t ~/.local/share/hyprbreathe
 install -Dm644 THIRD_PARTY_NOTICES.md \
-  ~/.local/share/licenses/breakd/THIRD_PARTY_NOTICES.md
-install -Dm600 config.example.toml ~/.config/breakd/config.toml
+  ~/.local/share/licenses/hyprbreathe/THIRD_PARTY_NOTICES.md
+install -Dm600 config.example.toml ~/.config/hyprbreathe/config.toml
 systemctl --user daemon-reload
-systemctl --user enable --now breakd.service
+systemctl --user enable --now hyprbreathe.service
 ```

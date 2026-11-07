@@ -1,18 +1,18 @@
 [package]
-name = "breakd-scheduler"
+name = "hyprbreathe-scheduler"
 version = "0.1.12"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-breakd-coop = { path = "../coop" }
-breakd-core = { path = "../core" }
+hyprbreathe-coop = { path = "../coop" }
+hyprbreathe-core = { path = "../core" }
 serde.workspace = true
 thiserror.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-breakd-config = { path = "../config" }
+hyprbreathe-config = { path = "../config" }
 proptest.workspace = true
 serde_json.workspace = true

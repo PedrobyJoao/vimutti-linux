@@ -1,5 +1,5 @@
 [package]
-name = "breakd-core"
+name = "hyprbreathe-core"
 version = "0.1.12"
 edition.workspace = true
 license.workspace = true

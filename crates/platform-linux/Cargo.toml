@@ -1,13 +1,13 @@
 [package]
-name = "breakd-platform-linux"
+name = "hyprbreathe-platform-linux"
 version = "0.1.12"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-breakd-core = { path = "../core" }
-breakd-scheduler = { path = "../scheduler" }
+hyprbreathe-core = { path = "../core" }
+hyprbreathe-scheduler = { path = "../scheduler" }
 futures-util.workspace = true
 nix.workspace = true
 serde.workspace = true
@@ -20,5 +20,5 @@ wayland-protocols.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
-breakd-config = { path = "../config" }
+hyprbreathe-config = { path = "../config" }
 tempfile.workspace = true

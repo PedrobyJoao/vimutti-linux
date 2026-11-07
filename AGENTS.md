@@ -52,7 +52,7 @@ Sound assets: `crates/platform-linux/assets/`.
 ## Development and distribution
 
 - Tests: inline `#[cfg(test)]` modules in Rust source files.
-- `scripts/breakd-dev`: runs a separate development instance.
+- `scripts/hyprbreathe-dev`: runs a separate development instance.
 - `.github/workflows/ci.yml`: formatting, lint, test, and build
   checks for Rust and Nix.
 - `packaging/nix/`: application/relay packages and NixOS module.
