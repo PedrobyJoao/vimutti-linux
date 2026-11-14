@@ -19,11 +19,12 @@ v0.3.0:
 - [x] persistent on reboot (add as config)
 - [x] changes to SOME config only applied for the next day (add as config)
 - [x] status UI
-- [ ] remove old configs: startup
-- [ ] remove <reminder> after <n> <other_reminders>
-- [ ] weekly schedule with different timers
+- [x] weekly schedule with different timers
+- [ ] reject invalid config toml (use session: Inspecting hypbreathe daemon)
 - [ ] change name to Something (as it will later support X11)
 - [ ] another repo
+- [ ] remove old configs: startup
+- [ ] remove <reminder> after <n> <other_reminders>
 
 v0.3.1:
 
@@ -59,5 +60,6 @@ v0.3.2:
 vFuture:
 
 - [ ] support X11 and other compositors (make it modular for that)
+- [ ] extreme: make impossible to kill the app process
 - [ ] allow users to set their own reminder schedules (e.g.:
       I want to take Long at 09:00, 09:30...)

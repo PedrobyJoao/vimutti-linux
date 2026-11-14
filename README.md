@@ -21,7 +21,7 @@ It is disabled by default. Reboot persistence is planned, not yet
 implemented.
 
 > Rebooting does not reset timers!
-> Reminders reset at midnight in your local clock.
+> Only Enough's daily usage resets at local midnight.
 
 See the [roadmap](roadmap.md) for visibility on features.
 
@@ -124,6 +124,36 @@ Most changes take effect after
 systemctl --user restart hyprbreathe.service
 ```
 
+### Weekly profiles
+
+One schedule may not suit both workdays and weekends. Named profiles
+let you override `[schedule.*]` and `[enough]` for selected weekdays
+without duplicating the rest of your configuration:
+
+```toml
+[profiles.work.schedule.mini]
+interval = "20m"
+duration = "30s"
+
+[profiles.work.enough]
+enabled = true
+limit = "8h"
+
+[profiles.weekend.enough]
+enabled = true
+limit = "4h"
+
+[weekly_schedule]
+mon = "work"
+tue = "work"
+wed = "work"
+thu = "work"
+fri = "work"
+sat = "weekend"
+sun = "weekend"
+# Sunday uses the top-level settings.
+```
+
 ### Daily configuration lock
 
 By default, reloading applies reminder changes immediately. Locking the
@@ -138,9 +168,10 @@ for reduction of screen usage strictly)
 enabled = true
 ```
 
-Only `[schedule.*]` and `[enough]` settings are locked. Changes to
-other settings retain their usual behavior. Enabling the lock freezes
-the currently active rules; first use applies the initial
+The lock covers `[schedule.*]`, `[enough]`, `[profiles.*]`, and
+`[weekly_schedule]`. Edits wait until the next local midnight;
+Other settings retain their usual behavior. Enabling the lock freezes
+the currently accepted rules; first use applies the initial
 configuration immediately.
 
 ### Screen time and idle recovery

@@ -1,7 +1,11 @@
-use std::{fmt, str::FromStr, time::Duration};
+use std::{collections::BTreeMap, fmt, str::FromStr, time::Duration};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use uuid::Uuid;
+
+mod profiles;
+pub use profiles::{EnoughOverride, ReminderProfile};
+pub use profiles::{ScheduleOverride, TimingOverride, Weekday};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub struct DurationMs(pub u64);
@@ -354,6 +358,10 @@ pub struct AppConfig {
     #[serde(default)]
     pub daily_config_lock: DailyConfigLockConfig,
     pub schedule: ScheduleConfig,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub profiles: BTreeMap<String, ReminderProfile>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub weekly_schedule: BTreeMap<Weekday, String>,
     #[serde(default)]
     pub enough: EnoughConfig,
     #[serde(default)]

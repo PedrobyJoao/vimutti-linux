@@ -65,6 +65,59 @@ dim_color = "#101418"
 pointer_mode = "block" # block | controls | none
 keyboard_mode = "on-demand" # shortcut inhibition uses exclusive focus while active
 
+[recovery]
+wake_grace = "3s"
+missed_break = "show-once"
+
+[fullscreen]
+behavior = "show" # show is the dependable MVP behavior
+max_delay = "10m"
+
+[startup]
+recover_state = true
+
+[hyprland]
+enabled = true
+submap_fallback = true # enforce blocking through a temporary Hyprland submap
+
+[tray]
+enabled = true
+
+[coop]
+mode = "off" # off | host | guest; use `hyprbreathe coop host` or `hyprbreathe coop join`
+disconnect_grace = "10s" # resume a fresh local schedule if the host disappears
+
+[logging]
+level = "info"
+format = "journald"
+
+# Optional weekday profiles
+# Only schedule and Enough settings can vary by weekday.
+# Missing fields inherit the top-level settings above.
+# Unassigned days use the top-level settings without overrides.
+# Profiles switch automatically at local midnight, preserving
+# break counters and active breaks. Only Enough usage resets.
+# Profile and weekday edits respect daily_config_lock.
+
+[profiles.work.enough]
+limit = "6h" # it doesn't include idle
+
+[profiles.weekend.enough]
+limit = "2h"
+
+[profiles.weekend.schedule.mini]
+interval = "15m"
+duration = "30s"
+
+[weekly_schedule]
+mon = "work"
+tue = "work"
+wed = "work"
+thu = "work"
+fri = "work"
+sat = "weekend"
+sun = "weekend"
+
 [content]
 show_message = true
 messages = [
@@ -166,28 +219,3 @@ messages = [
   "Try the 5-4-3-2-1 Grounding Technique: Identify 5 things you can see, 4 things you can touch, 3 things you can hear, 2 things you can smell, and 1 thing you can taste.",
 ]
 
-[recovery]
-wake_grace = "3s"
-missed_break = "show-once"
-
-[fullscreen]
-behavior = "show" # show is the dependable MVP behavior
-max_delay = "10m"
-
-[startup]
-recover_state = true
-
-[hyprland]
-enabled = true
-submap_fallback = true # enforce blocking through a temporary Hyprland submap
-
-[tray]
-enabled = true
-
-[coop]
-mode = "off" # off | host | guest; use `hyprbreathe coop host` or `hyprbreathe coop join`
-disconnect_grace = "10s" # resume a fresh local schedule if the host disappears
-
-[logging]
-level = "info"
-format = "journald"

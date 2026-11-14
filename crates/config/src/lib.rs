@@ -23,6 +23,9 @@ use thiserror::Error;
 
 mod messages;
 
+#[cfg(test)]
+mod profiles_tests;
+
 pub const CONFIG_SCHEMA_VERSION: u32 = 1;
 pub const INSTANCE_ENV: &str = "HYPRBREATHE_INSTANCE";
 
@@ -118,6 +121,8 @@ pub fn defaults() -> AppConfig {
         schema_version: CONFIG_SCHEMA_VERSION,
         daily_config_lock: Default::default(),
         enough: Default::default(),
+        profiles: Default::default(),
+        weekly_schedule: Default::default(),
         schedule: ScheduleConfig {
             mini: BreakTiming {
                 interval: DurationMs::from_millis(10 * 60 * 1_000),
@@ -317,6 +322,26 @@ pub fn save_to(path: &Path, config: &AppConfig) -> Result<(), ConfigError> {
 }
 
 pub fn validate(config: &AppConfig) -> Result<(), ConfigError> {
+    validate_effective(config)?;
+    for (day, name) in &config.weekly_schedule {
+        if !config.profiles.contains_key(name) {
+            return Err(ConfigError::Validation(format!(
+                "weekly_schedule.{day:?}: unknown profile {name:?}"
+            )));
+        }
+    }
+    for (name, profile) in &config.profiles {
+        let mut effective = config.clone();
+        profile.apply(&mut effective.schedule, &mut effective.enough);
+        validate_effective(&effective).map_err(|error| {
+            let message = format!("profile {name:?}: {error}");
+            ConfigError::Validation(message)
+        })?;
+    }
+    Ok(())
+}
+
+fn validate_effective(config: &AppConfig) -> Result<(), ConfigError> {
     if config.enough.limit.as_millis() == 0 || config.enough.poweroff_countdown.as_millis() == 0 {
         return Err(ConfigError::Validation(
             "Enough limit and poweroff_countdown must be positive".into(),

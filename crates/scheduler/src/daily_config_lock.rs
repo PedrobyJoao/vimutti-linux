@@ -1,5 +1,9 @@
+use std::collections::BTreeMap;
+
+use chrono::{Datelike, NaiveDate};
 use hyprbreathe_core::{AppConfig as Config, ClockSample as Clock};
 use hyprbreathe_core::{EnoughConfig, ScheduleConfig};
+use hyprbreathe_core::{ReminderProfile, Weekday};
 use serde::{Deserialize, Serialize};
 
 use crate::enough::local_day;
@@ -17,6 +21,10 @@ struct Rules {
     enabled: bool,
     schedule: ScheduleConfig,
     enough: EnoughConfig,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    profiles: BTreeMap<String, ReminderProfile>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    weekly_schedule: BTreeMap<Weekday, String>,
 }
 
 impl Rules {
@@ -25,13 +33,34 @@ impl Rules {
             enabled: config.daily_config_lock.enabled,
             schedule: config.schedule.clone(),
             enough: config.enough.clone(),
+            profiles: config.profiles.clone(),
+            weekly_schedule: config.weekly_schedule.clone(),
         }
     }
 
-    fn apply(&self, config: &mut Config) {
+    fn apply(&self, config: &mut Config, day: &str) {
         config.daily_config_lock.enabled = self.enabled;
         config.schedule = self.schedule.clone();
         config.enough = self.enough.clone();
+        config.profiles = self.profiles.clone();
+        config.weekly_schedule = self.weekly_schedule.clone();
+        let date: NaiveDate = day.parse().expect("valid local date");
+        let day = match date.weekday() {
+            chrono::Weekday::Mon => Weekday::Mon,
+            chrono::Weekday::Tue => Weekday::Tue,
+            chrono::Weekday::Wed => Weekday::Wed,
+            chrono::Weekday::Thu => Weekday::Thu,
+            chrono::Weekday::Fri => Weekday::Fri,
+            chrono::Weekday::Sat => Weekday::Sat,
+            chrono::Weekday::Sun => Weekday::Sun,
+        };
+        if let Some(profile) = self
+            .weekly_schedule
+            .get(&day)
+            .and_then(|name| self.profiles.get(name))
+        {
+            profile.apply(&mut config.schedule, &mut config.enough);
+        }
     }
 }
 
@@ -53,8 +82,8 @@ impl DailyConfigLock {
         self.day = day;
         if let Some(rules) = self.pending.take() {
             self.active = rules;
-            self.active.apply(cfg);
         }
+        self.active.apply(cfg, &self.day);
     }
 
     pub(crate) fn replace(&mut self, cfg: &mut Config, now: Clock) {
@@ -70,7 +99,7 @@ impl DailyConfigLock {
         }
         let changed = requested != self.active;
         self.pending = changed.then_some(requested);
-        self.active.apply(cfg);
+        self.active.apply(cfg, &self.day);
     }
 
     pub(crate) fn has_pending(&self) -> bool {

@@ -17,6 +17,9 @@ pub use daily_config_lock::DailyConfigLock;
 mod daily_config_lock_tests;
 
 #[cfg(test)]
+mod weekly_schedule_tests;
+
+#[cfg(test)]
 mod enough_tests;
 
 #[cfg(test)]
@@ -266,9 +269,16 @@ pub struct Scheduler {
 }
 
 impl Scheduler {
-    pub fn new(config: AppConfig, boot_id: String, now: ClockSample, socket_path: String) -> Self {
+    pub fn new(
+        mut config: AppConfig,
+        boot_id: String,
+        now: ClockSample,
+        socket_path: String,
+    ) -> Self {
+        let mut lock = DailyConfigLock::new(&config, now);
+        lock.replace(&mut config, now);
         Self {
-            daily_config_lock: DailyConfigLock::new(&config, now),
+            daily_config_lock: lock,
             state: Self::fresh_running(&config, now),
             config,
             boot_id,
