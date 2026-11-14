@@ -95,6 +95,16 @@ impl fmt::Display for BreakKind {
     }
 }
 
+/// Time until each reminder, in milliseconds of further screen use.
+/// Unknown tiers (for example, on a co-op guest) are null.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReminderCountdowns {
+    pub mini_ms: Option<u64>,
+    pub long_ms: Option<u64>,
+    pub rest_ms: Option<u64>,
+    pub next_kind: BreakKind,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum StrictMode {

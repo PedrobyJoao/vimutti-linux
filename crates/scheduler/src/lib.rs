@@ -1,4 +1,5 @@
 use hyprbreathe_coop::{CoopPhase, CoopPolicy, CoopSnapshot, ScheduledBreak, SharedBreak};
+use hyprbreathe_core::ReminderCountdowns;
 use hyprbreathe_core::{
     AppConfig, BreakKind, BreakSessionId, ClockSample, Command, DueBreakId, DurationMs,
     MissedBreakPolicy, OverlaySpec, StrictMode,
@@ -222,6 +223,8 @@ pub struct SchedulerStatus {
     pub screen_time: ScreenTime,
     pub idle: bool,
     pub enough: EnoughTimer,
+    pub reminders: Option<ReminderCountdowns>,
+    pub daily_remaining_ms: Option<u64>,
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
@@ -303,9 +306,8 @@ impl Scheduler {
             // replace it. No overlay child exists during restoration.
             let working =
                 !snapshot.screen_state.idle() && active_break_in(&snapshot.state).is_none();
-            let _ = snapshot
-                .enough
-                .advance(&config.enough, snapshot.last_clock, now, working);
+            let previous = snapshot.last_clock;
+            let _ = snapshot.enough.advance(previous, now, working);
         }
         let mut state = if !config.startup.recover_state {
             Self::fresh_running(&config, now)
@@ -371,7 +373,7 @@ impl Scheduler {
             self.state = SchedulerState::Running { context };
         }
         self.enough = snapshot.enough;
-        self.enough.reboot(&self.config.enough, now);
+        self.enough.reboot(now);
         self
     }
 
@@ -491,8 +493,7 @@ impl Scheduler {
 
     fn advance_enough(&mut self, now: ClockSample) -> Vec<Effect> {
         let working = !self.screen_state.idle() && self.active_break().is_none();
-        self.enough
-            .advance(&self.config.enough, self.last_clock, now, working)
+        self.enough.advance(self.last_clock, now, working)
     }
 
     fn handle_break_event(&mut self, event: SchedulerEvent, now: ClockSample) -> Vec<Effect> {
@@ -691,6 +692,14 @@ impl Scheduler {
             screen_time: context.map_or(ScreenTime::default(), |c| c.screen_time),
             idle: self.screen_state.idle(),
             enough: self.enough.clone(),
+            reminders: self.timers(now),
+            daily_remaining_ms: self.config.enough.enabled.then(|| {
+                self.config
+                    .enough
+                    .limit
+                    .as_millis()
+                    .saturating_sub(self.enough.used_ms)
+            }),
         };
         if let Some(session) = &self.enough.session {
             status.state = if session.error.is_some() {
@@ -710,6 +719,77 @@ impl Scheduler {
                 .map(|deadline| deadline.saturating_sub(now.boottime_ms));
         }
         status
+    }
+
+    fn timers(&self, now: ClockSample) -> Option<ReminderCountdowns> {
+        if self.screen_state.idle() || self.enough.session.is_some() {
+            return None;
+        }
+        let context = match &self.state {
+            SchedulerState::Running { context }
+            | SchedulerState::PreMiniBreak { context }
+            | SchedulerState::PreLongBreak { context }
+            | SchedulerState::PreRestBreak { context } => context,
+            _ => return None,
+        };
+        let mut context = context.clone();
+        let mirrored = self.coop_policy.is_some()
+            || context
+                .pending
+                .as_ref()
+                .is_some_and(|due| due.mirrored.is_some());
+        if !mirrored {
+            // Project between ticks without mutating scheduler state.
+            context.screen_time.advance(
+                now.monotonic_ms
+                    .saturating_sub(self.last_clock.monotonic_ms),
+                false,
+            );
+        }
+        let config = &self.config;
+        let next_kind = refresh_schedule(&mut context, config, now);
+        let mut result = ReminderCountdowns {
+            mini_ms: None,
+            long_ms: None,
+            rest_ms: None,
+            next_kind,
+        };
+        let deadline = context.next_due_mono_ms;
+        let remaining = deadline.saturating_sub(now.monotonic_ms);
+        if mirrored {
+            // The co-op protocol only shares the host's next break.
+            match next_kind {
+                BreakKind::Mini => result.mini_ms = Some(remaining),
+                BreakKind::Long => result.long_ms = Some(remaining),
+                BreakKind::Rest => result.rest_ms = Some(remaining),
+            }
+            return Some(result);
+        }
+        let gate = context
+            .pending
+            .as_ref()
+            .filter(|due| due.postpone_count > 0)
+            .map_or(0, |due| {
+                let deadline = due.not_before_mono_ms;
+                deadline.saturating_sub(now.monotonic_ms)
+            });
+        let times = context.screen_time;
+        let schedule = &self.config.schedule;
+        let until = |interval: DurationMs, elapsed| {
+            let interval = interval.as_millis();
+            let remaining = interval.saturating_sub(elapsed);
+            Some(remaining.max(gate))
+        };
+        result.mini_ms = until(schedule.mini.interval, times.mini_ms);
+        result.long_ms = until(schedule.long.interval, times.long_ms);
+        result.rest_ms = until(schedule.rest.interval, times.rest_ms);
+        // A manual break can override its tier's ordinary countdown.
+        match next_kind {
+            BreakKind::Mini => result.mini_ms = Some(remaining),
+            BreakKind::Long => result.long_ms = Some(remaining),
+            BreakKind::Rest => result.rest_ms = Some(remaining),
+        }
+        Some(result)
     }
 
     /// Whether the active coordination policy asks this desktop to inhibit
@@ -817,6 +897,12 @@ impl Scheduler {
         snapshot: &CoopSnapshot,
         now: ClockSample,
     ) -> Vec<Effect> {
+        // Host updates must not discard daily usage between ticks.
+        let mut effects = self.advance_enough(now);
+        if self.enough.session.is_some() {
+            self.last_clock = now;
+            return effects;
+        }
         self.coop_policy = snapshot.policy.clone();
         self.screen_state = ScreenState::default();
         let old_visible = visible_active(&self.state).map(|active| active.session_id);
@@ -930,7 +1016,6 @@ impl Scheduler {
         self.last_clock = now;
 
         let new_visible = visible_active(&self.state);
-        let mut effects = Vec::with_capacity(2);
         if old_visible != new_visible.map(|active| active.session_id) {
             if let Some(session_id) = old_visible {
                 effects.push(Effect::StopOverlay { session_id });
@@ -945,9 +1030,11 @@ impl Scheduler {
     }
 
     pub fn reset_after_coop_disconnect(&mut self, now: ClockSample) -> Vec<Effect> {
+        let mut effects = self.advance_enough(now);
         self.coop_policy = None;
         self.last_clock = now;
-        self.reset(now)
+        effects.extend(self.reset(now));
+        effects
     }
 
     fn fresh_running(config: &AppConfig, now: ClockSample) -> SchedulerState {
@@ -1705,6 +1792,103 @@ mod tests {
             clock(0),
             "/tmp/hyprbreathe.sock".into(),
         )
+    }
+
+    #[test]
+    fn status_exposes_projected_countdowns_without_mutating_state() {
+        let mut scheduler = test_scheduler();
+        scheduler.handle_event(SchedulerEvent::Tick, clock(400));
+        let before = scheduler.snapshot();
+        let status = scheduler.status(clock(500));
+        assert_eq!(
+            status.reminders,
+            Some(ReminderCountdowns {
+                mini_ms: Some(500),
+                long_ms: Some(2_500),
+                rest_ms: Some(7_500),
+                next_kind: BreakKind::Mini,
+            })
+        );
+        assert_eq!(scheduler.snapshot(), before);
+    }
+
+    #[test]
+    fn status_countdowns_follow_break_reset_and_postponement() {
+        let mut scheduler = test_scheduler();
+        scheduler.config.postpone.mini.enabled = true;
+        scheduler.config.postpone.mini.duration = DurationMs(2_500);
+        scheduler.handle_event(SchedulerEvent::Tick, clock(1_000));
+        assert!(scheduler.status(clock(1_000)).reminders.is_none());
+        scheduler
+            .handle_command(&Command::Postpone, clock(1_020))
+            .unwrap();
+        let status = scheduler.status(clock(1_020));
+        let reminders = status.reminders.unwrap();
+        assert_eq!(reminders.next_kind, BreakKind::Mini);
+        assert_eq!(reminders.mini_ms, Some(2_500));
+        assert_eq!(reminders.long_ms, Some(2_500));
+        scheduler.handle_event(SchedulerEvent::Tick, clock(3_520));
+        assert!(scheduler.status(clock(3_520)).reminders.is_none());
+        scheduler.handle_event(SchedulerEvent::Tick, clock(3_820));
+        let status = scheduler.status(clock(3_820));
+        let reminders = status.reminders.unwrap();
+        assert_eq!(reminders.mini_ms, Some(1_000));
+        assert_eq!(reminders.long_ms, Some(3_000));
+    }
+
+    #[test]
+    fn status_hides_countdowns_while_idle_or_paused() {
+        let mut scheduler = test_scheduler();
+        let off = SchedulerEvent::DisplaysOff(true);
+        let on = SchedulerEvent::DisplaysOff(false);
+        scheduler.handle_event(off, clock(400));
+        assert!(scheduler.status(clock(500)).reminders.is_none());
+        scheduler.handle_event(on, clock(600));
+        assert_eq!(
+            scheduler.status(clock(600)).reminders.unwrap().mini_ms,
+            Some(800)
+        );
+        scheduler.state = SchedulerState::PausedUntil {
+            inner: Box::new(scheduler.state.clone()),
+            paused_at: clock(600),
+            resume_mono_ms: 1_000,
+        };
+        assert!(scheduler.status(clock(700)).reminders.is_none());
+    }
+
+    #[test]
+    fn status_only_exposes_the_known_coop_host_countdown() {
+        let mut host = test_scheduler();
+        let mut guest = test_scheduler();
+        let host_id = uuid::Uuid::nil();
+        let now = clock(0);
+        let (mut snapshot, _) = host.coop_snapshot(host_id, 1, now);
+        for legacy in [false, true] {
+            if legacy {
+                snapshot.policy = None;
+            }
+            guest.adopt_coop_snapshot(&snapshot, clock(50));
+            let status = guest.status(clock(100));
+            let reminders = status.reminders.unwrap();
+            assert_eq!(reminders.mini_ms, Some(900));
+            assert_eq!(reminders.long_ms, None);
+            assert_eq!(reminders.rest_ms, None);
+        }
+    }
+
+    #[test]
+    fn status_reports_daily_limit_and_hides_reminders_at_limit() {
+        let mut scheduler = test_scheduler();
+        scheduler.config.enough.enabled = true;
+        scheduler.config.enough.limit = DurationMs(700);
+        scheduler.handle_event(SchedulerEvent::Tick, clock(400));
+        let status = scheduler.status(clock(400));
+        assert_eq!(status.daily_remaining_ms, Some(300));
+        scheduler.handle_event(SchedulerEvent::Tick, clock(700));
+        let status = scheduler.status(clock(700));
+        assert_eq!(status.state, "enough");
+        assert_eq!(status.daily_remaining_ms, Some(0));
+        assert!(status.reminders.is_none());
     }
 
     #[test]

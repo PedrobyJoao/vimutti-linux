@@ -58,6 +58,19 @@ impl RuntimeInstance {
         }
     }
 
+    pub const fn status_application_id(self) -> &'static str {
+        match self {
+            Self::Production => {
+                "io.github.PedrobyJoao.\
+                hyprbreathe.status"
+            }
+            Self::Development => {
+                "io.github.PedrobyJoao.\
+                hyprbreathe.status.dev"
+            }
+        }
+    }
+
     pub const fn overlay_application_id(self) -> &'static str {
         match self {
             Self::Production => "io.github.PedrobyJoao.hyprbreathe.Overlay",
@@ -446,6 +459,14 @@ mod tests {
         let development = RuntimeInstance::Development;
 
         assert_ne!(development.name(), production.name());
+        assert_ne!(
+            development.status_application_id(),
+            production.status_application_id()
+        );
+        assert_ne!(
+            production.status_application_id(),
+            production.settings_application_id()
+        );
         assert_ne!(
             development.settings_application_id(),
             production.settings_application_id()

@@ -21,6 +21,7 @@ It is disabled by default. Reboot persistence is planned, not yet
 implemented.
 
 > Rebooting does not reset timers!
+> Reminders reset at midnight in your local clock.
 
 See the [roadmap](roadmap.md) for visibility on features.
 
@@ -90,6 +91,8 @@ Expose that private listener through a TLS reverse proxy before using it over
 the internet. The package is also available directly as `.#hyprbreathe-relay`.
 
 ## Configure
+
+### Preferences
 
 `hyprbreathe` works without a configuration file. To change the defaults:
 
@@ -295,7 +298,7 @@ If a configured monitor is unavailable, `hyprbreathe` follows the entries in `di
 ## Commands
 
 ```text
-hyprbreathe status [--json]
+hyprbreathe status [--ui, --json]
 hyprbreathe postpone
 hyprbreathe mini
 hyprbreathe long

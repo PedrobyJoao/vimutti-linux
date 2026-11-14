@@ -24,9 +24,9 @@ pub struct EnoughSession {
 }
 
 impl EnoughTimer {
-    pub(crate) fn reboot(&mut self, cfg: &Config, now: ClockSample) {
+    pub(crate) fn reboot(&mut self, now: ClockSample) {
         // Normalize the local day without counting powered-off time.
-        let _ = self.advance(cfg, now, now, false);
+        let _ = self.advance(now, now, false);
         self.poweroff_in_flight = false;
         if let Some(session) = &mut self.session {
             session.id = BreakSessionId::new();
@@ -37,7 +37,6 @@ impl EnoughTimer {
 
     pub fn advance(
         &mut self,
-        config: &Config,
         previous: ClockSample,
         now: ClockSample,
         working: bool,
@@ -56,7 +55,8 @@ impl EnoughTimer {
             self.poweroff_in_flight = false;
             elapsed = elapsed.min(since_midnight);
         }
-        if config.enabled && working && self.session.is_none() {
+        // Track usage independently of daily-limit enforcement.
+        if working && self.session.is_none() {
             self.used_ms = self.used_ms.saturating_add(elapsed);
         }
         effects

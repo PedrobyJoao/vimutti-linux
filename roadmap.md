@@ -17,15 +17,13 @@ v0.3.0:
       (this one would be nicer to have a countdown timer popup somewhere
       so that the user can close their apps themselves)
 - [x] persistent on reboot (add as config)
-- [ ] changes to SOME config only applied for the next day (add as config)
-- [ ] weekly schedule with different timers
-- [ ] some way of seeing screen time easily: tray, popup corner window,
-      small window UI opened with shortcut
-      (if this is not implemented, enough notification should come way earlier
-      several times)
-- [ ] change name to StopAndBreathe (as it will later support X11)
-- [ ] another repo
+- [x] changes to SOME config only applied for the next day (add as config)
+- [x] status UI
 - [ ] remove old configs: startup
+- [ ] remove <reminder> after <n> <other_reminders>
+- [ ] weekly schedule with different timers
+- [ ] change name to Something (as it will later support X11)
+- [ ] another repo
 
 v0.3.1:
 
@@ -33,6 +31,7 @@ v0.3.1:
   - recommend to put phone away whie on pc
 - [ ] ui: messages bigger than time
 - [ ] ui: nice background collor
+- [ ] ui: tray? or popup corner
 - [ ] plum village bell sound
 - [ ] plum village inspiration mention readm
 - [ ] cicd: sec scan

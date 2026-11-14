@@ -20,8 +20,11 @@ enum CliCommand {
     Daemon,
     /// Show scheduler status.
     Status {
-        #[arg(long)]
+        #[arg(long, conflicts_with = "ui")]
         json: bool,
+        /// Open the live graphical status window.
+        #[arg(long)]
+        ui: bool,
     },
     #[command(hide = true)]
     ResumeBreak,
@@ -99,7 +102,14 @@ async fn execute(arguments: Arguments) -> Result<()> {
             print!("{}", hyprbreathe_config::example_toml());
             Ok(())
         }
-        CliCommand::Status { json } => send(Command::Status, json).await,
+        CliCommand::Status { ui: true, .. } => {
+            let result = hyprbreathe_settings::run_status();
+            result.map_err(anyhow::Error::msg)
+        }
+        CliCommand::Status { json, .. } => {
+            let command = Command::Status;
+            send(command, json).await
+        }
         CliCommand::ResumeBreak => send(Command::ResumeBreak, false).await,
         CliCommand::AcknowledgeEnough { session_id } => {
             let session_id = serde_json::from_value::<BreakSessionId>(Value::String(session_id))
@@ -271,6 +281,30 @@ fn init_logging() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_ui_is_opt_in_and_conflicts_with_json() {
+        let args = ["hyprbreathe", "status"];
+        let cli = Arguments::try_parse_from(args).unwrap();
+        assert!(matches!(
+            cli.command,
+            CliCommand::Status {
+                json: false,
+                ui: false
+            }
+        ));
+        let args = ["hyprbreathe", "status", "--ui"];
+        let cli = Arguments::try_parse_from(args).unwrap();
+        assert!(matches!(
+            cli.command,
+            CliCommand::Status {
+                json: false,
+                ui: true
+            }
+        ));
+        let args = ["hyprbreathe", "status", "--ui", "--json"];
+        assert!(Arguments::try_parse_from(args).is_err());
+    }
 
     #[test]
     fn skip_is_not_a_cli_command() {

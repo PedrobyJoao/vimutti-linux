@@ -14,6 +14,9 @@ use hyprbreathe_core::{
 };
 use serde::Deserialize;
 
+mod status;
+pub use status::run as run_status;
+
 const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 const RELEASES_URL: &str = "https://github.com/PedrobyJoao/hyprbreathe/releases/latest";
 static IPC_RUNTIME: OnceLock<Result<Mutex<tokio::runtime::Runtime>, String>> = OnceLock::new();
@@ -1065,12 +1068,12 @@ fn request_daemon(command: Command) -> Result<serde_json::Value, String> {
             .enable_all()
             .build()
             .map(Mutex::new)
-            .map_err(|error| format!("Could not initialize co-op IPC: {error}"))
+            .map_err(|error| format!("IPC setup failed: {error}"))
     });
     let runtime = runtime.as_ref().map_err(Clone::clone)?;
     let runtime = runtime
         .lock()
-        .map_err(|_| "Co-op IPC became unavailable.".to_owned())?;
+        .map_err(|_| "Daemon IPC became unavailable.".to_owned())?;
     let response = runtime
         .block_on(async {
             tokio::time::timeout(
