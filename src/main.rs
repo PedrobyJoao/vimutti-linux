@@ -84,8 +84,9 @@ enum CoopCommand {
 
 #[tokio::main(flavor = "multi_thread")]
 async fn main() -> ExitCode {
-    init_logging();
-    match execute(Arguments::parse()).await {
+    let arguments = Arguments::parse();
+    init_logging(matches!(arguments.command, CliCommand::Overlay));
+    match execute(arguments).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("hyprbreathe: {error:#}");
@@ -246,18 +247,25 @@ fn coop_is_ready(status: &Value, expected: CoopReadiness) -> bool {
 fn run_overlay() -> Result<()> {
     let encoded = std::env::var("HYPRBREATHE_OVERLAY_SPEC")
         .context("HYPRBREATHE_OVERLAY_SPEC is unavailable")?;
-    let request: OverlayRequest =
+    let launch: hyprbreathe_core::OverlayLaunch =
         serde_json::from_str(&encoded).context("invalid overlay specification")?;
-    let config = hyprbreathe_config::load().context("load overlay configuration")?;
-    match request {
-        OverlayRequest::Break(spec) => hyprbreathe_wayland_overlay::run(spec, config),
-        OverlayRequest::Enough(spec) => hyprbreathe_wayland_overlay::run_enough(spec, config),
+    match launch.request {
+        OverlayRequest::Break(spec) => hyprbreathe_wayland_overlay::run(spec, launch.settings),
+        OverlayRequest::Enough(spec) => {
+            hyprbreathe_wayland_overlay::run_enough(spec, launch.settings)
+        }
     }
     .map_err(anyhow::Error::msg)
 }
 
-fn init_logging() {
-    let logging = hyprbreathe_config::load().ok().map(|config| config.logging);
+fn init_logging(overlay: bool) {
+    // Overlay startup must not depend on the current config file,
+    // including logging setup before decoding the launch request.
+    let logging = if overlay {
+        None
+    } else {
+        hyprbreathe_config::load().ok().map(|config| config.logging)
+    };
     let level = logging
         .as_ref()
         .map(|logging| logging.level.as_str())
@@ -281,6 +289,76 @@ fn init_logging() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overlay_uses_accepted_settings_after_invalid_edit() {
+        use std::{fs, process::Command as ProcessCommand};
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("hyprbreathe");
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("config.toml"), "invalid TOML [").unwrap();
+        let mut config = hyprbreathe_config::defaults();
+        config.coop.room_token = Some("must-not-reach-overlay".into());
+        let session = "00000000-0000-0000-0000-000000000001";
+        let requests = [
+            serde_json::json!({
+                "overlay": "break",
+                "spec": {
+                    "session_id": session,
+                    "kind": "mini", "duration": "15s",
+                    "strict_remaining": "0s",
+                    "can_postpone": false, "manual_resume": false,
+                    "message": null, "socket_path": "unused",
+                },
+            }),
+            serde_json::json!({
+                "overlay": "enough",
+                "spec": {
+                    "session_id": session,
+                    "poweroff_countdown": "3m",
+                    "deadline_boot_ms": null, "error": null,
+                },
+            }),
+        ];
+        for mut request in requests {
+            let settings = hyprbreathe_core::OverlaySettings::from(&config);
+            request["settings"] = serde_json::to_value(settings).unwrap();
+            let encoded = request.to_string();
+            assert!(!encoded.contains("must-not-reach-overlay"));
+            let executable = std::env::current_exe().unwrap();
+            let output = ProcessCommand::new(executable)
+                .args(["--exact", "tests::overlay_config_child"])
+                .arg("--nocapture")
+                .env("HYPRBREATHE_TEST_OVERLAY", "1")
+                .env("HYPRBREATHE_OVERLAY_SPEC", encoded)
+                .env("HYPRBREATHE_INSTANCE", "")
+                .env("XDG_CONFIG_HOME", directory.path())
+                // Stop before GTK or any real break can run.
+                .env("XDG_SESSION_TYPE", "x11")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr),
+            );
+        }
+    }
+
+    #[test]
+    fn overlay_config_child() {
+        if std::env::var_os("HYPRBREATHE_TEST_OVERLAY").is_none() {
+            return;
+        }
+        init_logging(true);
+        let error = run_overlay().unwrap_err();
+        assert!(
+            error.to_string().contains("requires a Wayland session"),
+            "{error:#}",
+        );
+    }
 
     #[test]
     fn status_ui_is_opt_in_and_conflicts_with_json() {

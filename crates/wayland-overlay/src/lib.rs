@@ -10,7 +10,7 @@ use gtk::{gdk, gio, prelude::*};
 use gtk4 as gtk;
 use gtk4_layer_shell::{Edge, KeyboardMode as LayerKeyboardMode, Layer as ShellLayer, LayerShell};
 use hyprbreathe_core::{
-    AppConfig, ContentSelector, DisplayMode, KeyboardMode, Layer, OutputInfo, OverlaySpec,
+    ContentSelector, DisplayMode, KeyboardMode, Layer, OutputInfo, OverlaySettings, OverlaySpec,
     PointerMode,
 };
 use hyprbreathe_platform_linux::HyprlandClient;
@@ -18,7 +18,7 @@ use hyprbreathe_platform_linux::HyprlandClient;
 mod enough;
 pub use enough::run_enough;
 
-pub fn run(spec: OverlaySpec, config: AppConfig) -> Result<(), String> {
+pub fn run(spec: OverlaySpec, config: OverlaySettings) -> Result<(), String> {
     if std::env::var("XDG_SESSION_TYPE").as_deref() != Ok("wayland") {
         return Err("hyprbreathe overlay requires a Wayland session".into());
     }
@@ -103,7 +103,7 @@ struct OverlayManager {
     application: gtk::Application,
     instance: hyprbreathe_config::RuntimeInstance,
     spec: OverlaySpec,
-    config: AppConfig,
+    config: OverlaySettings,
     deadline: Instant,
     strict_deadline: Instant,
     resume_phase: Rc<Cell<ResumePhase>>,
@@ -114,7 +114,7 @@ impl OverlayManager {
     fn new(
         application: gtk::Application,
         spec: OverlaySpec,
-        config: AppConfig,
+        config: OverlaySettings,
         instance: hyprbreathe_config::RuntimeInstance,
     ) -> Self {
         let now = Instant::now();
@@ -149,7 +149,7 @@ impl OverlayManager {
             return;
         }
 
-        let (metadata, cursor) = if self.config.hyprland.enabled {
+        let (metadata, cursor) = if self.config.hyprland_enabled {
             hyprland_snapshot()
         } else {
             (Vec::new(), None)
@@ -603,7 +603,7 @@ fn invoke_cli(command: &str) {
     }
 }
 
-fn install_css(config: &AppConfig) {
+fn install_css(config: &OverlaySettings) {
     let (red, green, blue) = parse_hex_color(&config.display.dim_color).unwrap_or((16, 20, 24));
     let css = format!(
         r#"
@@ -651,7 +651,7 @@ struct DisplayDecision {
 
 impl DisplayDecision {
     fn resolve(
-        config: &AppConfig,
+        config: &OverlaySettings,
         monitors: &[(String, gdk::Monitor)],
         metadata: &[OutputInfo],
         cursor: Option<(i32, i32)>,
@@ -680,7 +680,7 @@ impl DisplayDecision {
 }
 
 fn select_monitor(
-    config: &AppConfig,
+    config: &OverlaySettings,
     available: &[String],
     metadata: &[OutputInfo],
     cursor: Option<(i32, i32)>,
@@ -702,7 +702,7 @@ fn select_monitor(
 }
 
 fn resolve_selector(
-    config: &AppConfig,
+    config: &OverlaySettings,
     selector: ContentSelector,
     available: &[String],
     metadata: &[OutputInfo],
@@ -891,7 +891,7 @@ mod tests {
 
     #[test]
     fn stale_configured_monitor_falls_back_to_focused_output() {
-        let mut config = hyprbreathe_config::defaults();
+        let mut config = OverlaySettings::from(&hyprbreathe_config::defaults());
         config.display.mode = DisplayMode::Configured;
         config.display.preferred_monitor = Some("connector:missing".into());
         config.display.fallback = vec![ContentSelector::Focused];

@@ -14,6 +14,7 @@ use hyprbreathe_core::{
 };
 use serde::Deserialize;
 
+mod configuration;
 mod status;
 pub use status::run as run_status;
 
@@ -23,7 +24,7 @@ static IPC_RUNTIME: OnceLock<Result<Mutex<tokio::runtime::Runtime>, String>> = O
 
 pub fn run() -> Result<(), String> {
     let instance = hyprbreathe_config::RuntimeInstance::current();
-    let initial = hyprbreathe_config::load().map_err(|error| error.to_string())?;
+    let initial = hyprbreathe_config::load().map_err(|error| error.to_string());
     let application = gtk::Application::builder()
         .application_id(instance.settings_application_id())
         .build();
@@ -35,7 +36,10 @@ pub fn run() -> Result<(), String> {
             return;
         }
         install_css();
-        let window = build_window(application, initial.clone(), instance);
+        let window = match &initial {
+            Ok(config) => build_window(application, config.clone(), instance),
+            Err(error) => invalid_config_window(application, error),
+        };
         let holder_for_close = holder_for_activate.clone();
         window.connect_close_request(move |_| {
             holder_for_close.borrow_mut().take();
@@ -257,6 +261,10 @@ fn build_window(
     description.add_css_class("settings-description");
     introduction.append(&title);
     introduction.append(&description);
+    let configuration_notice = gtk::Label::new(None);
+    configuration_notice.set_wrap(true);
+    configuration_notice.set_xalign(0.0);
+    introduction.append(&configuration_notice);
 
     let status_text = format!(
         "Settings are stored in {}.",
@@ -296,6 +304,7 @@ fn build_window(
         .child(&root)
         .build();
     window.set_titlebar(Some(&header));
+    configuration::watch(&window, &configuration_notice);
 
     let state_for_save = state.clone();
     save.connect_clicked(move |button| {
@@ -304,7 +313,7 @@ fn build_window(
         let config = match widgets.collect(&current) {
             Ok(config) => config,
             Err(error) => {
-                set_status(&status, &error, true);
+                set_status(&status, &format!("Changes were not applied. {error}"), true);
                 return;
             }
         };
@@ -329,6 +338,32 @@ fn build_window(
         });
     });
 
+    window
+}
+
+fn invalid_config_window(application: &gtk::Application, error: &str) -> gtk::ApplicationWindow {
+    // Do not substitute editable defaults for rejected preferences.
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 16);
+    root.set_margin_top(24);
+    root.set_margin_bottom(24);
+    root.set_margin_start(24);
+    root.set_margin_end(24);
+    let message = gtk::Label::new(None);
+    message.set_wrap(true);
+    message.set_xalign(0.0);
+    root.append(&message);
+    let notice = gtk::Label::new(None);
+    notice.set_wrap(true);
+    notice.set_xalign(0.0);
+    root.append(&notice);
+    let window = gtk::ApplicationWindow::builder()
+        .application(application)
+        .title("Configuration not applied")
+        .default_width(600)
+        .child(&root)
+        .build();
+    configuration::apply_file_status(&window, &message, &Err(error.to_owned()));
+    configuration::watch_invalid(&window, &notice, &message);
     window
 }
 
@@ -1063,6 +1098,12 @@ fn load_coop_status() -> Result<CoopUiStatus, String> {
 }
 
 fn request_daemon(command: Command) -> Result<serde_json::Value, String> {
+    Ok(request_daemon_response(command)?
+        .data
+        .unwrap_or(serde_json::Value::Null))
+}
+
+fn request_daemon_response(command: Command) -> Result<hyprbreathe_core::Response, String> {
     let runtime = IPC_RUNTIME.get_or_init(|| {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -1087,7 +1128,7 @@ fn request_daemon(command: Command) -> Result<serde_json::Value, String> {
     if !response.ok {
         return Err(response.message);
     }
-    Ok(response.data.unwrap_or(serde_json::Value::Null))
+    Ok(response)
 }
 
 fn normalize_relay_input(input: &str) -> Result<String, String> {
@@ -1295,32 +1336,11 @@ fn parse_duration(entry: &gtk::Entry, field_name: &str) -> Result<DurationMs, St
 }
 
 fn save_and_reload(config: &AppConfig) -> Result<String, String> {
-    hyprbreathe_config::save(config).map_err(|error| error.to_string())?;
-    let executable = std::env::current_exe().map_err(|error| {
-        format!("Configuration was saved, but hyprbreathe could not reload: {error}")
-    })?;
-    let output = ProcessCommand::new(executable)
-        .arg("reload")
-        .output()
-        .map_err(|error| {
-            format!("Configuration was saved, but hyprbreathe could not reload: {error}")
-        })?;
-    if !output.status.success() {
-        let detail = String::from_utf8_lossy(&output.stderr);
-        let detail = detail.trim();
-        return Ok(if detail.is_empty() {
-            "Saved. Start the hyprbreathe daemon to apply the changes.".into()
-        } else {
-            format!("Saved, but the daemon did not reload: {detail}")
-        });
-    }
-    let message = String::from_utf8_lossy(&output.stdout);
-    let message = message.trim();
-    Ok(if message.is_empty() {
-        "Saved and reloaded.".into()
-    } else {
-        format!("Saved. {message}")
-    })
+    hyprbreathe_config::save(config)
+        .map_err(|error| format!("Changes were not saved or applied. {error}"))?;
+    let response = request_daemon_response(Command::Reload)
+        .map_err(|error| format!("Saved, but changes were not applied. {error}"))?;
+    Ok(format!("Saved. {}", response.message))
 }
 
 fn set_status(label: &gtk::Label, message: &str, error: bool) {
@@ -1478,6 +1498,36 @@ fn install_css() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saving_without_a_daemon_reports_changes_not_applied() {
+        let directory = tempfile::tempdir().unwrap();
+        let output = ProcessCommand::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tests::save_child", "--nocapture"])
+            .env("HYPRBREATHE_TEST_SAVE", "1")
+            .env("HYPRBREATHE_INSTANCE", "")
+            .env("XDG_CONFIG_HOME", directory.path())
+            .env("XDG_RUNTIME_DIR", directory.path())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+    }
+
+    #[test]
+    fn save_child() {
+        if std::env::var_os("HYPRBREATHE_TEST_SAVE").is_none() {
+            return;
+        }
+        let result = save_and_reload(&hyprbreathe_config::defaults());
+        assert!(hyprbreathe_config::config_path().exists());
+        let error = result.unwrap_err();
+        assert!(error.contains("changes were not applied"));
+    }
 
     #[test]
     fn tailscale_hostnames_become_relay_urls() {

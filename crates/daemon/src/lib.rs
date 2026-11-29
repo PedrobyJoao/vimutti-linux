@@ -10,7 +10,8 @@ use std::{
 use anyhow::{Context, Result};
 use hyprbreathe_coop::{CoopAction, Invite};
 use hyprbreathe_core::{
-    BreakSessionId, Command, CompletionSound, CoopConfig, CoopMode, OverlayRequest, Response,
+    BreakSessionId, Command, CompletionSound, CoopConfig, CoopMode, OverlayLaunch, OverlayRequest,
+    OverlaySettings, Response,
 };
 use hyprbreathe_ipc::{IPC_VERSION, IncomingRequest, Server};
 use hyprbreathe_platform_linux::{
@@ -27,6 +28,9 @@ use tokio::{
 };
 
 mod coop;
+
+#[cfg(test)]
+mod reload_tests;
 
 use coop::{AcceptedEvent, CoopRuntime};
 
@@ -99,7 +103,7 @@ pub async fn run() -> Result<()> {
             None
         }
     };
-    let mut overlay = OverlaySupervisor::default();
+    let mut overlay = OverlaySupervisor::new(&config);
     apply_effects(
         if coop.holds_local_schedule() {
             Vec::new()
@@ -138,6 +142,7 @@ pub async fn run() -> Result<()> {
     let mut ticker = interval(Duration::from_millis(250));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut recent_requests: VecDeque<(uuid::Uuid, Response)> = VecDeque::new();
+    let mut config_reload_error = None;
     let mut terminate = signal(SignalKind::terminate()).context("install SIGTERM handler")?;
     let mut next_coop_publish = Instant::now();
     let mut next_checkpoint = Instant::now() + Duration::from_secs(5);
@@ -231,6 +236,7 @@ pub async fn run() -> Result<()> {
                     &state_store,
                     &mut scheduler,
                     &mut config,
+                    &mut config_reload_error,
                     &mut overlay,
                     &notifications,
                     event_sounds.as_ref(),
@@ -258,6 +264,7 @@ pub async fn run() -> Result<()> {
                             &state_store,
                             &mut scheduler,
                             &mut config,
+                            &mut config_reload_error,
                             &mut overlay,
                             &notifications,
                             event_sounds.as_ref(),
@@ -353,6 +360,7 @@ pub async fn run() -> Result<()> {
                             &state_store,
                             &mut scheduler,
                             &mut config,
+                            &mut config_reload_error,
                             &mut overlay,
                             &notifications,
                             event_sounds.as_ref(),
@@ -455,6 +463,7 @@ async fn handle_request(
     state_store: &StateStore,
     scheduler: &mut Scheduler,
     config: &mut hyprbreathe_core::AppConfig,
+    config_reload_error: &mut Option<String>,
     overlay: &mut OverlaySupervisor,
     notifications: &NotificationClient,
     event_sounds: Option<&EventSoundClient>,
@@ -470,6 +479,7 @@ async fn handle_request(
         state_store,
         scheduler,
         config,
+        config_reload_error,
         overlay,
         notifications,
         event_sounds,
@@ -511,6 +521,7 @@ async fn execute_command(
     state_store: &StateStore,
     scheduler: &mut Scheduler,
     config: &mut hyprbreathe_core::AppConfig,
+    config_reload_error: &mut Option<String>,
     overlay: &mut OverlaySupervisor,
     notifications: &NotificationClient,
     event_sounds: Option<&EventSoundClient>,
@@ -531,7 +542,7 @@ async fn execute_command(
     match command {
         Command::Status => Ok((
             "status".into(),
-            Some(serde_json::to_value(scheduler.status(now))?),
+            Some(status_data(scheduler, now, config_reload_error)?),
         )),
         Command::Outputs => {
             let outputs = match HyprlandClient::from_env() {
@@ -655,17 +666,44 @@ async fn execute_command(
         }
         Command::CoopStatus => Ok(("co-op status".into(), Some(coop.status_json()))),
         Command::Reload => {
-            let updated = hyprbreathe_config::load()?;
             let previous_coop = config.coop.clone();
-            scheduler.replace_config(updated.clone(), now);
+            let prepared: Result<_> = (|| {
+                let updated = hyprbreathe_config::load()?;
+                let mut candidate = scheduler.clone();
+                candidate.replace_config(updated.clone(), now);
+                let effects = if updated.coop != previous_coop
+                    && previous_coop.mode == CoopMode::Guest
+                    && updated.coop.mode != CoopMode::Guest
+                {
+                    candidate.reset_after_coop_disconnect(now)
+                } else {
+                    Vec::new()
+                };
+                // Commit only once validation and persistence succeed.
+                // A failed save must not change live rules or overlays.
+                state_store.save(&candidate.snapshot())?;
+                Ok((updated, candidate, effects))
+            })();
+            let (updated, candidate, effects) = match prepared {
+                Ok(prepared) => prepared,
+                Err(error) => {
+                    let message = format!(
+                        "Changes were not applied; previous settings \
+                         remain active. {error}"
+                    );
+                    *config_reload_error = Some(message.clone());
+                    anyhow::bail!(message);
+                }
+            };
+            *scheduler = candidate;
             *config = updated;
+            overlay.settings = OverlaySettings::from(&*config);
+            *config_reload_error = None;
             if config.coop != previous_coop {
-                let was_guest = previous_coop.mode == CoopMode::Guest;
                 coop.reconfigure(config.coop.clone());
                 if config.coop.mode == CoopMode::Guest {
                     overlay.stop_any().await;
-                } else if was_guest {
-                    let effects = scheduler.reset_after_coop_disconnect(now);
+                } else {
                     apply_effects(
                         effects,
                         overlay,
@@ -678,7 +716,6 @@ async fn execute_command(
                     .await;
                 }
             }
-            state_store.save(&scheduler.snapshot())?;
             let message = if scheduler.has_pending_config() {
                 "configuration reloaded; schedules, Enough, or daily \
                  lock changes queued for next local midnight; \
@@ -710,10 +747,24 @@ async fn execute_command(
             .await;
             Ok((
                 command_message(command).into(),
-                Some(serde_json::to_value(scheduler.status(now))?),
+                Some(status_data(scheduler, now, config_reload_error)?),
             ))
         }
     }
+}
+
+fn status_data(
+    scheduler: &Scheduler,
+    now: hyprbreathe_core::ClockSample,
+    reload_error: &Option<String>,
+) -> Result<serde_json::Value> {
+    let mut data = serde_json::to_value(scheduler.status(now))?;
+    let configuration = hyprbreathe_core::ConfigurationStatus {
+        reload_error: reload_error.clone(),
+        pending: scheduler.has_pending_config(),
+    };
+    data["configuration"] = serde_json::to_value(configuration)?;
+    Ok(data)
 }
 
 fn tray_state(status: SchedulerStatus) -> TrayState {
@@ -969,20 +1020,26 @@ async fn apply_effects(
 struct OverlaySupervisor {
     active: Option<(OverlayRequest, Child)>,
     retry: Option<(Instant, OverlayRequest)>,
-    command: fn(&OverlayRequest) -> Result<TokioCommand>,
+    settings: OverlaySettings,
+    command: fn(&OverlayLaunch) -> Result<TokioCommand>,
 }
 
 impl Default for OverlaySupervisor {
     fn default() -> Self {
-        Self {
-            active: None,
-            retry: None,
-            command: overlay_command,
-        }
+        Self::new(&hyprbreathe_config::defaults())
     }
 }
 
 impl OverlaySupervisor {
+    fn new(config: &hyprbreathe_core::AppConfig) -> Self {
+        Self {
+            active: None,
+            retry: None,
+            settings: OverlaySettings::from(config),
+            command: overlay_command,
+        }
+    }
+
     async fn start(&mut self, request: OverlayRequest) -> Result<()> {
         self.stop_any().await;
         let result = self.launch(&request).await;
@@ -991,7 +1048,11 @@ impl OverlaySupervisor {
     }
 
     async fn launch(&mut self, request: &OverlayRequest) -> Result<()> {
-        let child = (self.command)(request)?
+        let launch = OverlayLaunch {
+            request: request.clone(),
+            settings: self.settings.clone(),
+        };
+        let child = (self.command)(&launch)?
             .spawn()
             .context("spawn overlay child")?;
         self.active = Some((request.clone(), child));
@@ -1069,9 +1130,9 @@ impl OverlaySupervisor {
     }
 }
 
-fn overlay_command(request: &OverlayRequest) -> Result<TokioCommand> {
+fn overlay_command(launch: &OverlayLaunch) -> Result<TokioCommand> {
     let executable = std::env::current_exe()?;
-    let serialized = serde_json::to_string(request)?;
+    let serialized = serde_json::to_string(launch)?;
     let wayland_display = overlay_wayland_display()?;
     let mut command = TokioCommand::new(executable);
     command
@@ -1183,7 +1244,7 @@ mod tests {
         })
     }
 
-    fn test_overlay_command(_: &OverlayRequest) -> Result<TokioCommand> {
+    fn test_command(_: &OverlayLaunch) -> Result<TokioCommand> {
         let mut command = TokioCommand::new(std::env::current_exe()?);
         // List tests only: no GTK, daemon, or shutdown execution.
         command
@@ -1193,7 +1254,7 @@ mod tests {
         Ok(command)
     }
 
-    fn failed_overlay_command(_: &OverlayRequest) -> Result<TokioCommand> {
+    fn failed_command(_: &OverlayLaunch) -> Result<TokioCommand> {
         anyhow::bail!("simulated overlay launch failure")
     }
 
@@ -1288,7 +1349,7 @@ mod tests {
         };
         let session_id = prompt.session_id;
         let mut supervisor = OverlaySupervisor {
-            command: failed_overlay_command,
+            command: failed_command,
             ..Default::default()
         };
         supervisor
@@ -1299,7 +1360,7 @@ mod tests {
 
         // Run the scheduler's real acknowledgment effects. A harmless
         // child substitutes only for the external GTK executable.
-        supervisor.command = test_overlay_command;
+        supervisor.command = test_command;
         let effects = scheduler
             .handle_command(&Command::AcknowledgeEnough { session_id }, now)
             .unwrap();
@@ -1314,7 +1375,7 @@ mod tests {
 
         // A failed replacement must stop the old child and retain the
         // popup, not revert to the same-ID acknowledgment prompt.
-        supervisor.command = failed_overlay_command;
+        supervisor.command = failed_command;
         supervisor.start(request.clone()).await.unwrap_err();
         assert!(supervisor.active.is_none());
         assert_eq!(supervisor.retry.as_ref().unwrap().1, request);

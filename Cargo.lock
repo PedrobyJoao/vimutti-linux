@@ -924,6 +924,7 @@ dependencies = [
  "hyprbreathe-settings",
  "hyprbreathe-wayland-overlay",
  "serde_json",
+ "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -976,6 +977,7 @@ dependencies = [
  "hyprbreathe-scheduler",
  "hyprbreathe-tray",
  "serde_json",
+ "tempfile",
  "tokio",
  "tokio-tungstenite",
  "tracing",
@@ -1062,6 +1064,7 @@ dependencies = [
  "hyprbreathe-ipc",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
 ]
 

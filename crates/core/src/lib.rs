@@ -555,6 +555,24 @@ pub struct Response {
     pub data: Option<serde_json::Value>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ConfigurationStatus {
+    pub reload_error: Option<String>,
+    pub pending: bool,
+}
+
+impl ConfigurationStatus {
+    pub fn notice(&self) -> Option<&str> {
+        self.reload_error.as_deref().or_else(|| {
+            self.pending.then_some(
+                "Schedule, daily-limit, or daily-lock changes are \
+                 queued for next local midnight.",
+            )
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OverlaySpec {
     pub session_id: BreakSessionId,
@@ -576,6 +594,30 @@ pub struct OverlaySpec {
 pub enum OverlayRequest {
     Break(OverlaySpec),
     Enough(EnoughOverlaySpec),
+}
+
+/// Rendering settings from the daemon's accepted configuration.
+/// Deliberately excludes unrelated rules and co-op credentials.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OverlaySettings {
+    pub display: DisplayConfig,
+    pub hyprland_enabled: bool,
+}
+
+impl From<&AppConfig> for OverlaySettings {
+    fn from(config: &AppConfig) -> Self {
+        Self {
+            display: config.display.clone(),
+            hyprland_enabled: config.hyprland.enabled,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OverlayLaunch {
+    #[serde(flatten)]
+    pub request: OverlayRequest,
+    pub settings: OverlaySettings,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

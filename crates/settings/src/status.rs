@@ -35,6 +35,8 @@ struct Status {
     #[serde(default)]
     daily_remaining_ms: DailyRemaining,
     enough: DailyUsage,
+    #[serde(default)]
+    configuration: hyprbreathe_core::ConfigurationStatus,
 }
 
 #[derive(Debug, Deserialize)]
@@ -184,7 +186,7 @@ impl Widgets {
         }
         self.usage.set_text(&usage_time(status.enough.used_ms));
         self.remaining.set_text(&status.daily_remaining_ms.text());
-        self.error.set_visible(false);
+        super::configuration::apply(&self.error, &status.configuration);
     }
 
     fn unavailable(&self, error: &str) {
@@ -199,6 +201,7 @@ impl Widgets {
 
     fn show_error(&self, error: &str) {
         self.error.set_text(error);
+        self.error.add_css_class("error");
         self.error.set_visible(true);
     }
 
@@ -418,6 +421,7 @@ mod tests {
             }),
             daily_remaining_ms: DailyRemaining::Remaining(13_320_000),
             enough: DailyUsage { used_ms: 8_280_000 },
+            configuration: Default::default(),
         }
     }
 
@@ -543,8 +547,53 @@ mod tests {
         assert!(widgets.error.is_visible());
         widgets.apply(&running());
         assert!(!widgets.error.is_visible());
+        let mut rejected = serde_json::json!({
+            "state": "running", "paused": false, "idle": false,
+            "awaiting_resume": false, "break_kind": null,
+            "remaining_ms": 1_000, "enough": { "used_ms": 0 },
+            "configuration": {
+                "reload_error": "Changes were not applied; \
+                    previous settings remain active.",
+                "pending": false,
+            },
+        });
+        let status = serde_json::from_value(rejected.clone()).unwrap();
+        widgets.apply(&status);
+        assert!(widgets.error.is_visible());
+        assert!(widgets.error.text().contains("not applied"));
+        // Normal refreshes must not hide a rejected reload.
+        widgets.apply(&status);
+        assert!(widgets.error.is_visible());
+        rejected["configuration"]["reload_error"] = serde_json::Value::Null;
+        rejected["configuration"]["pending"] = true.into();
+        let status = serde_json::from_value(rejected).unwrap();
+        widgets.apply(&status);
+        assert!(widgets.error.is_visible());
+        assert!(widgets.error.text().contains("midnight"));
+        assert!(!widgets.error.has_css_class("error"));
+        widgets.apply(&running());
+        assert!(!widgets.error.is_visible());
         let horizontal = gtk::Orientation::Horizontal;
         assert!(root.measure(horizontal, -1).0 <= 460);
         window.close();
+
+        let invalid = crate::invalid_config_window(&app, "bad TOML");
+        let message = invalid
+            .child()
+            .unwrap()
+            .first_child()
+            .unwrap()
+            .downcast::<gtk::Label>()
+            .unwrap();
+        assert!(message.text().contains("Changes were not applied"));
+        assert!(message.text().contains("bad TOML"));
+        crate::configuration::apply_file_status(&invalid, &message, &Ok(()));
+        assert_eq!(invalid.title().as_deref(), Some("Settings"));
+        assert!(!message.text().contains("not applied"));
+        assert!(!message.has_css_class("settings-error"));
+        crate::configuration::apply_file_status(&invalid, &message, &Err("new parse error".into()));
+        assert!(message.text().contains("new parse error"));
+        assert!(message.has_css_class("settings-error"));
+        invalid.close();
     }
 }

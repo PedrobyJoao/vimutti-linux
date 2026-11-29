@@ -3,7 +3,7 @@ use std::{cell::RefCell, collections::HashMap, ffi::OsStr, rc::Rc, time::Duratio
 use gtk::{gdk, gio, prelude::*};
 use gtk4 as gtk;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
-use hyprbreathe_core::{AppConfig, EnoughOverlaySpec, PointerMode};
+use hyprbreathe_core::{EnoughOverlaySpec, OverlaySettings, PointerMode};
 use hyprbreathe_platform_linux::LinuxClock;
 
 use super::{
@@ -11,7 +11,7 @@ use super::{
     monitor_key,
 };
 
-pub fn run_enough(spec: EnoughOverlaySpec, config: AppConfig) -> Result<(), String> {
+pub fn run_enough(spec: EnoughOverlaySpec, config: OverlaySettings) -> Result<(), String> {
     if std::env::var("XDG_SESSION_TYPE").as_deref() != Ok("wayland") {
         return Err("Enough requires a Wayland session".into());
     }
