@@ -6,22 +6,23 @@ X11 support will come soon
 
 # hyprbreathe
 
-hyprbreathe is an opinitiated version of [breakd](https://github.com/simonwinther/breakd)
-with more **strictness** and specifically encouraging the user
-to practice **mindful breathing**.
+hyprbreathe is an opinitiated version of
+[breakd](https://github.com/simonwinther/breakd) with more
+**strictness** and specifically encouraging the user to practice
+**mindful breathing**.
 
 Bringing more awareness, the user will naturally also use the breaks
 to stretch, drink water or simply take a mental rest.
 
 The _optional_ **Enough timer** limits daily computer screen usage by,
 with a notice and subsequent wait time to save any unfinished work,
-**shutting down the machine**. It blocks the screen until
-you acknowledge, then gives you time to save work before shutdown.
-It is disabled by default. Reboot persistence is planned, not yet
+**shutting down the machine**. It blocks the screen until you
+acknowledge, then gives you time to save work before shutdown. It is
+disabled by default. Reboot persistence is planned, not yet
 implemented.
 
-> Rebooting does not reset timers!
-> Only Enough's daily usage resets at local midnight.
+> Rebooting does not reset timers! Only Enough's daily usage resets at
+> local midnight.
 
 See the [roadmap](roadmap.md) for visibility on features.
 
@@ -37,7 +38,8 @@ systemctl --user enable --now hyprbreathe.service
 hyprbreathe status
 ```
 
-`hyprbreathe` runs as your user. It does not need root access or access to `/dev/input`.
+`hyprbreathe` runs as your user. It does not need root access or
+access to `/dev/input`.
 
 ### NixOS
 
@@ -59,24 +61,25 @@ Add the flake and enable its NixOS module:
 }
 ```
 
-Update the `hyprbreathe` input when a new release is available, then rebuild:
+Update the `hyprbreathe` input when a new release is available, then
+rebuild:
 
 ```bash
 nix flake update hyprbreathe
 sudo nixos-rebuild switch --flake .#my-host
 ```
 
-For a non-declarative installation, install the package directly and enable its
-user service:
+For a non-declarative installation, install the package directly and
+enable its user service:
 
 ```bash
 nix profile install github:PedrobyJoao/hyprbreathe
 systemctl --user enable --now hyprbreathe.service
 ```
 
-The desktop package stays separate from the optional relay package. A NixOS
-machine that will host co-op rooms can enable the small system service without
-installing the GTK desktop application:
+The desktop package stays separate from the optional relay package. A
+NixOS machine that will host co-op rooms can enable the small system
+service without installing the GTK desktop application:
 
 ```nix
 services.hyprbreathe-relay = {
@@ -87,14 +90,16 @@ services.hyprbreathe-relay = {
 };
 ```
 
-Expose that private listener through a TLS reverse proxy before using it over
-the internet. The package is also available directly as `.#hyprbreathe-relay`.
+Expose that private listener through a TLS reverse proxy before using
+it over the internet. The package is also available directly as
+`.#hyprbreathe-relay`.
 
 ## Configure
 
 ### Preferences
 
-`hyprbreathe` works without a configuration file. To change the defaults:
+`hyprbreathe` works without a configuration file. To change the
+defaults:
 
 ```bash
 hyprbreathe settings
@@ -117,8 +122,8 @@ The default screen-time intervals are 10 minutes for a 20-second Mini,
 30 minutes for a 5-minute Long, and 2 hours for a 30-minute Rest.
 Durations accept values such as `20s`, `7m 30s`, `1h`, and `1h 15m`.
 
-Most changes take effect after
-`hyprbreathe reload`. Restart the service after changing `[logging]`:
+Most changes take effect after `hyprbreathe reload`. Restart the
+service after changing `[logging]`:
 
 ```bash
 systemctl --user restart hyprbreathe.service
@@ -156,12 +161,13 @@ sun = "weekend"
 
 ### Daily configuration lock
 
-By default, reloading applies reminder changes immediately. Locking the
-config, if changed, until the next day is a way of avoiding our inner
-self of just change configs so that we can spend more time on the computer.
+By default, reloading applies reminder changes immediately. Locking
+the config, if changed, until the next day is a way of avoiding our
+inner self of just change configs so that we can spend more time on
+the computer.
 
-(Of course there might be a legit reason but here we're optimizing
-for reduction of screen usage strictly)
+(Of course there might be a legit reason but here we're optimizing for
+reduction of screen usage strictly)
 
 ```toml
 [daily_config_lock]
@@ -169,23 +175,23 @@ enabled = true
 ```
 
 The lock covers `[schedule.*]`, `[enough]`, `[profiles.*]`, and
-`[weekly_schedule]`. Edits wait until the next local midnight;
-Other settings retain their usual behavior. Enabling the lock freezes
-the currently accepted rules; first use applies the initial
-configuration immediately.
+`[weekly_schedule]`. Edits wait until the next local midnight; Other
+settings retain their usual behavior. Enabling the lock freezes the
+currently accepted rules; first use applies the initial configuration
+immediately.
 
 ### Screen time and idle recovery
 
 Mini, Long, and Rest each have an accumulated screen-time counter.
 While a display is on and the session is unlocked, each counter
-increases one second per second. Reading and watching movies count
-as screen time, whereas keyboard and mouse inactivity do not imply idle.
+increases one second per second. Reading and watching movies count as
+screen time, whereas keyboard and mouse inactivity do not imply idle.
 
 ### Enough timer
 
-Ordinary reminders help you return to work. Enough helps you stop
-for the day, using the same display, lock, and sleep signals.
-Enable it in Settings → Enough, or configure:
+Ordinary reminders help you return to work. Enough helps you stop for
+the day, using the same display, lock, and sleep signals. Enable it in
+Settings → Enough, or configure:
 
 ```toml
 [enough]
@@ -195,35 +201,44 @@ poweroff_countdown = "3m"
 ```
 
 Usage accumulates while the screen is on and unlocked, excluding
-reminder breaks. Idle pauses this allowance; it does not restore
-time. Reading and watching videos still count as usage.
+reminder breaks. Idle pauses this allowance; it does not restore time.
+Reading and watching videos still count as usage.
 
-There is
-no postponement. **The power-off countdown starts only when you
-click “Let me close my apps.”** Until then the screen stays blocked.
-After acknowledgment, a non-interactive corner popup shows the
-remaining time while you save work. Other reminders stay out of
-the way. The timer continues while locked or displays are off;
-if it expires during sleep, shutdown is requested on resume.
+There is no postponement. **The power-off countdown starts only when
+you click “Let me close my apps.”** Until then the screen stays
+blocked. After acknowledgment, a non-interactive corner popup shows
+the remaining time while you save work. Other reminders stay out of
+the way. The timer continues while locked or displays are off; if it
+expires during sleep, shutdown is requested on resume.
 
 **Save your work: unsaved changes may be lost!**
 
-Local midnight resets usage and clears any
-active Enough overlay or countdown.
+Local midnight resets usage and clears any active Enough overlay or
+countdown.
 
 ### Strict mode
 
 Set `strict.mode` to one of these values:
 
 - `off`: postponement is available immediately.
-- `delay`: postponement is available immediately, while
-  shortcut inhibition can still be enabled.
+- `delay`: postponement is available immediately, while shortcut
+  inhibition can still be enabled.
 - `entire`: postponement is locked for the whole break
   (`allow_postpone_during_lockout` still permits postponing).
 
-Set `strict.inhibit_shortcuts = true` to request standard Wayland shortcut inhibition while the overlay is active. With `hyprland.submap_fallback = true`, the daemon also enters a temporary Hyprland `hyprbreathe` submap because layer surfaces do not reliably suppress compositor bindings on every Hyprland version. The submap is registered at runtime, checked throughout the break, and reset when the break or daemon exits.
+Set `strict.inhibit_shortcuts = true` to request standard Wayland
+shortcut inhibition while the overlay is active. With
+`hyprland.submap_fallback = true`, the daemon also enters a temporary
+Hyprland `hyprbreathe` submap because layer surfaces do not reliably
+suppress compositor bindings on every Hyprland version. The submap is
+registered at runtime, checked throughout the break, and reset when
+the break or daemon exits.
 
-This blocks normal Hyprland bindings, including the `SUPER+1..9` workspace bindings. It does not change or unbind them. If the daemon is forcibly killed, its systemd restart resets a stale `hyprbreathe` submap. The manual recovery command is `hyprctl dispatch submap reset`.
+This blocks normal Hyprland bindings, including the `SUPER+1..9`
+workspace bindings. It does not change or unbind them. If the daemon
+is forcibly killed, its systemd restart resets a stale `hyprbreathe`
+submap. The manual recovery command is
+`hyprctl dispatch submap reset`.
 
 ### Postponement
 
@@ -243,16 +258,16 @@ enabled = true
 duration = "10m"
 ```
 
-Each break can be postponed at most once per cycle. The **Postpone once** button is
-omitted when postponement is disabled or already used.
-The next break cycle allows postponement
-again.
+Each break can be postponed at most once per cycle. The **Postpone
+once** button is omitted when postponement is disabled or already
+used. The next break cycle allows postponement again.
 
 ### Manual resume
 
-Manual resume keeps the overlay open after the countdown reaches zero. Press any
-key or click the overlay when you return, and the next work interval starts from
-that confirmation. The setting applies to every break kind:
+Manual resume keeps the overlay open after the countdown reaches zero.
+Press any key or click the overlay when you return, and the next work
+interval starts from that confirmation. The setting applies to every
+break kind:
 
 ```toml
 [completion]
@@ -260,12 +275,12 @@ manual_resume = true
 sound = "warm-rise"
 ```
 
-The bundled sound choices are `warm-rise`, `soft-bloom`, `deep-halo`, and
-`clean-chime`. You can select the sound and enable manual resume under Actions in
-`hyprbreathe settings`. While the overlay is waiting at zero, it captures the
-confirmation even when normal pointer input is set to `controls` or `none`. The
-selected sound plays when the countdown reaches zero with either manual or
-automatic resume.
+The bundled sound choices are `warm-rise`, `soft-bloom`, `deep-halo`,
+and `clean-chime`. You can select the sound and enable manual resume
+under Actions in `hyprbreathe settings`. While the overlay is waiting
+at zero, it captures the confirmation even when normal pointer input
+is set to `controls` or `none`. The selected sound plays when the
+countdown reaches zero with either manual or automatic resume.
 
 ### Tray
 
@@ -278,26 +293,30 @@ enabled = true
 
 The tray shows the current schedule status and provides manual break,
 postpone, resume-work, and reload actions. It needs a
-StatusNotifierItem host, such as Waybar's `tray` module. Disabling
-the tray does not affect the scheduler or overlays.
+StatusNotifierItem host, such as Waybar's `tray` module. Disabling the
+tray does not affect the scheduler or overlays.
 
 ### Pointer and keyboard input
 
 `display.pointer_mode` controls where clicks go during a break:
 
-- `block`: captures clicks across the full overlay. Controls remain clickable. This is the default.
-- `controls`: captures clicks on the content panel and passes background clicks through.
+- `block`: captures clicks across the full overlay. Controls remain
+  clickable. This is the default.
+- `controls`: captures clicks on the content panel and passes
+  background clicks through.
 - `none`: makes the full overlay click-through.
 
 `display.keyboard_mode` accepts `none`, `on-demand`, or `exclusive`.
 The default is `on-demand`. Enabling `strict.inhibit_shortcuts` uses
 exclusive keyboard focus on the content surface while the overlay is
 visible. Press plain `p` to postpone. The shortcut does nothing when
-postponement is disabled, locked by strict mode, or out of postponements.
+postponement is disabled, locked by strict mode, or out of
+postponements.
 
 ## Monitors
 
-Run `hyprbreathe outputs` to list connected monitors and their stable identifiers:
+Run `hyprbreathe outputs` to list connected monitors and their stable
+identifiers:
 
 ```text
 edid:<make>:<model>:<serial>
@@ -311,7 +330,8 @@ Use one of these values for `display.mode`:
 - `cursor`: show it on the monitor containing the cursor.
 - `primary`: use `display.primary_monitor`.
 - `configured`: use `display.preferred_monitor`.
-- `dim-all-content-one`: dim every monitor and put the message and controls on the monitor selected by `display.content_selector`.
+- `dim-all-content-one`: dim every monitor and put the message and
+  controls on the monitor selected by `display.content_selector`.
 
 For example:
 
@@ -324,7 +344,8 @@ pointer_mode = "block"
 keyboard_mode = "on-demand"
 ```
 
-If a configured monitor is unavailable, `hyprbreathe` follows the entries in `display.fallback`.
+If a configured monitor is unavailable, `hyprbreathe` follows the
+entries in `display.fallback`.
 
 ## Commands
 
@@ -358,7 +379,8 @@ systemctl --user status hyprbreathe.service
 journalctl --user -u hyprbreathe.service -f
 ```
 
-If the service cannot see the Wayland or Hyprland environment, import the session variables and restart it:
+If the service cannot see the Wayland or Hyprland environment, import
+the session variables and restart it:
 
 ```bash
 systemctl --user import-environment \
@@ -368,8 +390,8 @@ systemctl --user restart hyprbreathe.service
 
 ## Development instance
 
-Use the development launcher to run the working tree alongside an installed
-`hyprbreathe` service:
+Use the development launcher to run the working tree alongside an
+installed `hyprbreathe` service:
 
 ```bash
 # Terminal 1: build and start the isolated development daemon
@@ -381,14 +403,14 @@ Use the development launcher to run the working tree alongside an installed
 ./scripts/hyprbreathe-dev status --json
 ```
 
-The launcher builds the debug binary and selects the `hyprbreathe-dev` instance. It
-uses separate configuration, state, IPC, GTK, tray, overlay, notification, and
-Hyprland identities, so the installed service does not need to be stopped or
-restarted. Development settings are stored in
-`~/.config/hyprbreathe-dev/config.toml`.
+The launcher builds the debug binary and selects the `hyprbreathe-dev`
+instance. It uses separate configuration, state, IPC, GTK, tray,
+overlay, notification, and Hyprland identities, so the installed
+service does not need to be stopped or restarted. Development settings
+are stored in `~/.config/hyprbreathe-dev/config.toml`.
 
-Production and development break overlays can still appear at the same time if
-both schedules become due.
+Production and development break overlays can still appear at the same
+time if both schedules become due.
 
 ## Build from source
 
