@@ -427,3 +427,7 @@ install -Dm644 THIRD_PARTY_NOTICES.md \
 systemctl --user daemon-reload
 systemctl --user enable --now vimutti.service
 ```
+
+## License
+
+Vimutti is licensed under the [MIT License](LICENSE)
