@@ -1,26 +1,37 @@
-Only wayland with hyprland supported right now!
-
-X11 support will come soon
+> Only wayland with hyprland supported right now!
+>
+> X11 support will come soon
 
 # Vimutti
 
-Vimutti is an opinionated fork of
-[breakd](https://github.com/simonwinther/breakd) with more
-**strictness** and specifically encouraging the user to practice
-**mindful breathing**.
+Vimutti initially started as an opiniated fork of
+[breakd](https://github.com/simonwinther/breakd) but it deviated from
+being just a reminder app, and now it also focus on screen time
+control.
 
-Bringing more awareness, the user will naturally also use the breaks
-to stretch, drink water or simply take a mental rest.
+Vimutti is as **strict** as it can be: our own set limits must be
+respected instead of easily by-passed. We value limited screen time
+over unruled usage.
 
-The _optional_ **Enough timer** limits daily computer screen usage by,
-with a notice and subsequent wait time to save any unfinished work,
-**shutting down the machine**. It blocks the screen until you
-acknowledge, then gives you time to save work before shutdown. It is
-disabled by default. Reboot persistence is planned, not yet
-implemented.
+Vimutti reminder messages encourages the user to practice **mindful
+breathing**. Bringing more awareness, the user will naturally also use
+the breaks to stretch, drink water or simply take a mental rest.
 
-> Rebooting does not reset timers! Only Enough's daily usage resets at
-> local midnight.
+## Features
+
+- **Reminders**: reminders with different frequencies
+- **Persist on reboot**: no easy bypass here, rebooting your machine
+  won't change the timers!
+- **Limit daily screen time (optional)**: _enough_ timer limits daily
+  computer screen usage by, with a notice and subsequent wait time to
+  save any unfinished work, **shutting down the machine**. It blocks
+  the screen until you acknowledge, then gives you time to save work
+  before shutdown. It is disabled by default.
+- **Lock config until next day (optional)**: config changes are only
+  applied in the next day given your machine clock. Disabled by
+  default.
+
+I really recommend enabling all features :)
 
 See the [roadmap](roadmap.md) for visibility on features.
 
@@ -76,23 +87,6 @@ nix profile install github:PedrobyJoao/vimutti-linux
 systemctl --user enable --now vimutti.service
 ```
 
-The desktop package stays separate from the optional relay package. A
-NixOS machine that will host co-op rooms can enable the small system
-service without installing the GTK desktop application:
-
-```nix
-services.vimutti-relay = {
-  enable = true;
-  listen = "127.0.0.1:8787";
-  maxRoomSize = 8;
-  maxRooms = 256;
-};
-```
-
-Expose that private listener through a TLS reverse proxy before using
-it over the internet. The package is also available directly as
-`.#vimutti-relay`.
-
 ## Configure
 
 ### Preferences
@@ -119,10 +113,6 @@ fi
 ${EDITOR:-vi} "$config_dir/config.toml"
 vimutti reload
 ```
-
-The default screen-time intervals are 10 minutes for a 20-second Mini,
-30 minutes for a 5-minute Long, and 2 hours for a 30-minute Rest.
-Durations accept values such as `20s`, `7m 30s`, `1h`, and `1h 15m`.
 
 Most changes take effect after `vimutti reload`. Restart the service
 after changing `[logging]`:
