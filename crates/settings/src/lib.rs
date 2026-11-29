@@ -8,23 +8,23 @@ use std::{
 
 use gtk::{gio, prelude::*};
 use gtk4 as gtk;
-use hyprbreathe_core::{
+use serde::Deserialize;
+use vimutti_core::{
     AppConfig, Command, CompletionSound, ContentSelector, DisplayMode, DurationMs, PointerMode,
     StrictMode,
 };
-use serde::Deserialize;
 
 mod configuration;
 mod status;
 pub use status::run as run_status;
 
 const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
-const RELEASES_URL: &str = "https://github.com/PedrobyJoao/hyprbreathe/releases/latest";
+const RELEASES_URL: &str = "https://github.com/PedrobyJoao/vimutti-linux/releases/latest";
 static IPC_RUNTIME: OnceLock<Result<Mutex<tokio::runtime::Runtime>, String>> = OnceLock::new();
 
 pub fn run() -> Result<(), String> {
-    let instance = hyprbreathe_config::RuntimeInstance::current();
-    let initial = hyprbreathe_config::load().map_err(|error| error.to_string());
+    let instance = vimutti_config::RuntimeInstance::current();
+    let initial = vimutti_config::load().map_err(|error| error.to_string());
     let application = gtk::Application::builder()
         .application_id(instance.settings_application_id())
         .build();
@@ -187,7 +187,7 @@ impl SettingsWidgets {
 
         config.tray.enabled = self.tray_enabled.is_active();
 
-        hyprbreathe_config::validate(&config).map_err(|error| error.to_string())?;
+        vimutti_config::validate(&config).map_err(|error| error.to_string())?;
         Ok(config)
     }
 }
@@ -195,7 +195,7 @@ impl SettingsWidgets {
 fn build_window(
     application: &gtk::Application,
     initial: AppConfig,
-    instance: hyprbreathe_config::RuntimeInstance,
+    instance: vimutti_config::RuntimeInstance,
 ) -> gtk::ApplicationWindow {
     let state = Rc::new(RefCell::new(initial.clone()));
     let (schedule_page, schedule_widgets) = schedule_page(&initial);
@@ -268,7 +268,7 @@ fn build_window(
 
     let status_text = format!(
         "Settings are stored in {}.",
-        hyprbreathe_config::config_path().display()
+        vimutti_config::config_path().display()
     );
     let status = gtk::Label::new(Some(&status_text));
     status.set_halign(gtk::Align::Start);
@@ -292,7 +292,7 @@ fn build_window(
     save.add_css_class("suggested-action");
     save.set_tooltip_text(Some("Validate, save, and reload the configuration"));
     let header = gtk::HeaderBar::new();
-    let window_title = format!("{} Settings", instance.name());
+    let window_title = format!("{} Settings", instance.display_name());
     header.set_title_widget(Some(&gtk::Label::new(Some(&window_title))));
     header.pack_end(&save);
 
@@ -308,8 +308,7 @@ fn build_window(
 
     let state_for_save = state.clone();
     save.connect_clicked(move |button| {
-        let current =
-            hyprbreathe_config::load().unwrap_or_else(|_| state_for_save.borrow().clone());
+        let current = vimutti_config::load().unwrap_or_else(|_| state_for_save.borrow().clone());
         let config = match widgets.collect(&current) {
             Ok(config) => config,
             Err(error) => {
@@ -767,7 +766,7 @@ fn collaboration_page(config: &AppConfig) -> CollaborationControls {
     error_value.add_css_class("settings-error");
     let status_group = settings_group(
         "Room status",
-        "Connection state is refreshed from the running hyprbreathe daemon.",
+        "Connection state is refreshed from the running Vimutti daemon.",
         &[
             settings_row("Role", "Your role in the current room.", &role_value),
             settings_row(
@@ -831,7 +830,7 @@ fn collaboration_page(config: &AppConfig) -> CollaborationControls {
     );
 
     let join_entry = gtk::Entry::builder()
-        .placeholder_text("ws://host:8787/ws#hyprbreathe=...")
+        .placeholder_text("ws://host:8787/ws#vimutti=...")
         .width_chars(30)
         .max_width_chars(48)
         .build();
@@ -857,7 +856,7 @@ fn collaboration_page(config: &AppConfig) -> CollaborationControls {
 
     let leave_button = gtk::Button::with_label("Leave room");
     leave_button.add_css_class("destructive-action");
-    leave_button.set_sensitive(config.coop.mode != hyprbreathe_core::CoopMode::Off);
+    leave_button.set_sensitive(config.coop.mode != vimutti_core::CoopMode::Off);
     let leave_group = settings_group(
         "Leave collaboration",
         "Leaving clears the room secret and starts a fresh local schedule.",
@@ -1103,7 +1102,7 @@ fn request_daemon(command: Command) -> Result<serde_json::Value, String> {
         .unwrap_or(serde_json::Value::Null))
 }
 
-fn request_daemon_response(command: Command) -> Result<hyprbreathe_core::Response, String> {
+fn request_daemon_response(command: Command) -> Result<vimutti_core::Response, String> {
     let runtime = IPC_RUNTIME.get_or_init(|| {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -1119,12 +1118,12 @@ fn request_daemon_response(command: Command) -> Result<hyprbreathe_core::Respons
         .block_on(async {
             tokio::time::timeout(
                 Duration::from_secs(2),
-                hyprbreathe_ipc::request(hyprbreathe_config::socket_path(), command),
+                vimutti_ipc::request(vimutti_config::socket_path(), command),
             )
             .await
         })
-        .map_err(|_| "The hyprbreathe daemon response timed out.".to_owned())?
-        .map_err(|error| format!("Could not contact the hyprbreathe daemon: {error}"))?;
+        .map_err(|_| "The Vimutti daemon response timed out.".to_owned())?
+        .map_err(|error| format!("Could not contact the Vimutti daemon: {error}"))?;
     if !response.ok {
         return Err(response.message);
     }
@@ -1212,7 +1211,7 @@ fn parse_version(value: &str) -> Option<(u64, u64, u64)> {
     parts.next().is_none().then_some((major, minor, patch))
 }
 
-fn postpone_controls(rule: &hyprbreathe_core::PostponeRule) -> (PostponeWidgets, Vec<gtk::Box>) {
+fn postpone_controls(rule: &vimutti_core::PostponeRule) -> (PostponeWidgets, Vec<gtk::Box>) {
     let enabled = gtk::Switch::builder()
         .active(rule.enabled)
         .valign(gtk::Align::Center)
@@ -1245,7 +1244,7 @@ fn postpone_controls(rule: &hyprbreathe_core::PostponeRule) -> (PostponeWidgets,
 }
 
 fn update_postpone_rule(
-    rule: &mut hyprbreathe_core::PostponeRule,
+    rule: &mut vimutti_core::PostponeRule,
     widgets: &PostponeWidgets,
     field_name: &str,
 ) -> Result<(), String> {
@@ -1336,7 +1335,7 @@ fn parse_duration(entry: &gtk::Entry, field_name: &str) -> Result<DurationMs, St
 }
 
 fn save_and_reload(config: &AppConfig) -> Result<String, String> {
-    hyprbreathe_config::save(config)
+    vimutti_config::save(config)
         .map_err(|error| format!("Changes were not saved or applied. {error}"))?;
     let response = request_daemon_response(Command::Reload)
         .map_err(|error| format!("Saved, but changes were not applied. {error}"))?;
@@ -1504,8 +1503,8 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let output = ProcessCommand::new(std::env::current_exe().unwrap())
             .args(["--exact", "tests::save_child", "--nocapture"])
-            .env("HYPRBREATHE_TEST_SAVE", "1")
-            .env("HYPRBREATHE_INSTANCE", "")
+            .env("VIMUTTI_TEST_SAVE", "1")
+            .env("VIMUTTI_INSTANCE", "")
             .env("XDG_CONFIG_HOME", directory.path())
             .env("XDG_RUNTIME_DIR", directory.path())
             .output()
@@ -1520,11 +1519,11 @@ mod tests {
 
     #[test]
     fn save_child() {
-        if std::env::var_os("HYPRBREATHE_TEST_SAVE").is_none() {
+        if std::env::var_os("VIMUTTI_TEST_SAVE").is_none() {
             return;
         }
-        let result = save_and_reload(&hyprbreathe_config::defaults());
-        assert!(hyprbreathe_config::config_path().exists());
+        let result = save_and_reload(&vimutti_config::defaults());
+        assert!(vimutti_config::config_path().exists());
         let error = result.unwrap_err();
         assert!(error.contains("changes were not applied"));
     }
@@ -1539,7 +1538,7 @@ mod tests {
             normalize_relay_input("wss://breaks.example.net/custom").unwrap(),
             "wss://breaks.example.net/custom"
         );
-        assert!(normalize_relay_input("ws://host/ws#hyprbreathe=secret").is_err());
+        assert!(normalize_relay_input("ws://host/ws#vimutti=secret").is_err());
     }
 
     #[test]

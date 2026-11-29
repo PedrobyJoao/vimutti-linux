@@ -1,4 +1,4 @@
-hyprbreathe is an opinitiated version of breakd with the aim
+Vimutti is an opinionated fork of breakd with the aim
 of being way more strict and have reminders with a mindfulness
 theme.
 
@@ -52,7 +52,7 @@ Sound assets: `crates/platform-linux/assets/`.
 ## Development and distribution
 
 - Tests: inline `#[cfg(test)]` modules in Rust source files.
-- `scripts/hyprbreathe-dev`: runs a separate development instance.
+- `scripts/vimutti-dev`: runs a separate development instance.
 - `.github/workflows/ci.yml`: formatting, lint, test, and build
   checks for Rust and Nix.
 - `packaging/nix/`: application/relay packages and NixOS module.

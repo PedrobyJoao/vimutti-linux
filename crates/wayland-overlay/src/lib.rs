@@ -9,21 +9,21 @@ use std::{
 use gtk::{gdk, gio, prelude::*};
 use gtk4 as gtk;
 use gtk4_layer_shell::{Edge, KeyboardMode as LayerKeyboardMode, Layer as ShellLayer, LayerShell};
-use hyprbreathe_core::{
+use vimutti_core::{
     ContentSelector, DisplayMode, KeyboardMode, Layer, OutputInfo, OverlaySettings, OverlaySpec,
     PointerMode,
 };
-use hyprbreathe_platform_linux::HyprlandClient;
+use vimutti_platform_linux::HyprlandClient;
 
 mod enough;
 pub use enough::run_enough;
 
 pub fn run(spec: OverlaySpec, config: OverlaySettings) -> Result<(), String> {
     if std::env::var("XDG_SESSION_TYPE").as_deref() != Ok("wayland") {
-        return Err("hyprbreathe overlay requires a Wayland session".into());
+        return Err("Vimutti overlay requires a Wayland session".into());
     }
 
-    let instance = hyprbreathe_config::RuntimeInstance::current();
+    let instance = vimutti_config::RuntimeInstance::current();
     let application = gtk::Application::builder()
         .application_id(instance.overlay_application_id())
         .flags(gio::ApplicationFlags::NON_UNIQUE)
@@ -101,7 +101,7 @@ enum ResumePhase {
 
 struct OverlayManager {
     application: gtk::Application,
-    instance: hyprbreathe_config::RuntimeInstance,
+    instance: vimutti_config::RuntimeInstance,
     spec: OverlaySpec,
     config: OverlaySettings,
     deadline: Instant,
@@ -115,7 +115,7 @@ impl OverlayManager {
         application: gtk::Application,
         spec: OverlaySpec,
         config: OverlaySettings,
-        instance: hyprbreathe_config::RuntimeInstance,
+        instance: vimutti_config::RuntimeInstance,
     ) -> Self {
         let now = Instant::now();
         let resume_phase = if spec.manual_resume && spec.duration.as_duration().is_zero() {
@@ -198,7 +198,7 @@ impl OverlayManager {
             .decorated(false)
             .build();
         window.set_default_size(0, 0);
-        window.add_css_class("hyprbreathe-overlay");
+        window.add_css_class("vimutti-overlay");
         window.init_layer_shell();
         window.set_namespace(Some(self.instance.overlay_namespace()));
         window.set_monitor(Some(monitor));
@@ -315,24 +315,24 @@ fn build_content(
     panel.set_halign(gtk::Align::Center);
     panel.set_valign(gtk::Align::Center);
     panel.set_width_request(layout.content_width);
-    panel.add_css_class("hyprbreathe-panel");
+    panel.add_css_class("vimutti-panel");
     if layout.compact {
-        panel.add_css_class("hyprbreathe-panel-compact");
+        panel.add_css_class("vimutti-panel-compact");
     }
 
     let title = gtk::Label::new(Some(match spec.kind {
-        hyprbreathe_core::BreakKind::Mini => "Mini break",
-        hyprbreathe_core::BreakKind::Long => "Long break",
-        hyprbreathe_core::BreakKind::Rest => "Rest break",
+        vimutti_core::BreakKind::Mini => "Mini break",
+        vimutti_core::BreakKind::Long => "Long break",
+        vimutti_core::BreakKind::Rest => "Rest break",
     }));
     title.set_wrap(true);
     title.set_wrap_mode(gtk::pango::WrapMode::WordChar);
     title.set_justify(gtk::Justification::Center);
-    title.add_css_class("hyprbreathe-title");
+    title.add_css_class("vimutti-title");
     panel.append(&title);
 
     let countdown = gtk::Label::new(Some(&format_countdown(spec.duration.as_duration())));
-    countdown.add_css_class("hyprbreathe-countdown");
+    countdown.add_css_class("vimutti-countdown");
     panel.append(&countdown);
 
     let resume_prompt = gtk::Label::new(Some("Press any key or click to continue"));
@@ -340,7 +340,7 @@ fn build_content(
     resume_prompt.set_wrap(true);
     resume_prompt.set_wrap_mode(gtk::pango::WrapMode::WordChar);
     resume_prompt.set_justify(gtk::Justification::Center);
-    resume_prompt.add_css_class("hyprbreathe-resume");
+    resume_prompt.add_css_class("vimutti-resume");
     panel.append(&resume_prompt);
 
     if let Some(message) = &spec.message {
@@ -350,7 +350,7 @@ fn build_content(
         message_label.set_max_width_chars(48);
         message_label.set_xalign(0.5);
         message_label.set_justify(gtk::Justification::Center);
-        message_label.add_css_class("hyprbreathe-message");
+        message_label.add_css_class("vimutti-message");
         panel.append(&message_label);
     }
 
@@ -366,7 +366,7 @@ fn build_content(
     actions.set_homogeneous(true);
     let postpone = spec.can_postpone.then(|| {
         let button = gtk::Button::with_label("Postpone once");
-        button.add_css_class("hyprbreathe-action");
+        button.add_css_class("vimutti-action");
         button.connect_clicked(|_| invoke_cli("postpone"));
         actions.append(&button);
         button
@@ -599,7 +599,7 @@ fn invoke_cli(command: &str) {
             .map(|_| ())
     }) {
         Ok(()) => {}
-        Err(error) => tracing::warn!(%error, command, "failed to invoke hyprbreathe command"),
+        Err(error) => tracing::warn!(%error, command, "failed to invoke vimutti command"),
     }
 }
 
@@ -607,28 +607,28 @@ fn install_css(config: &OverlaySettings) {
     let (red, green, blue) = parse_hex_color(&config.display.dim_color).unwrap_or((16, 20, 24));
     let css = format!(
         r#"
-        .hyprbreathe-overlay {{
+        .vimutti-overlay {{
             background-color: rgb({red}, {green}, {blue});
             color: #f4f7f8;
         }}
-        .hyprbreathe-panel {{
+        .vimutti-panel {{
             background-color: rgba(20, 24, 28, 0.94);
             border: 1px solid rgba(255, 255, 255, 0.18);
             border-radius: 8px;
             padding: 36px 42px;
         }}
-        .hyprbreathe-panel-compact {{
+        .vimutti-panel-compact {{
             padding: 20px 24px;
         }}
-        .hyprbreathe-title {{ font-size: 26px; font-weight: 600; }}
-        .hyprbreathe-countdown {{ font-size: 64px; font-weight: 700; }}
-        .hyprbreathe-resume {{ font-size: 18px; font-weight: 600; }}
-        .hyprbreathe-message {{ font-size: 18px; }}
-        .hyprbreathe-panel-compact .hyprbreathe-title {{ font-size: 21px; }}
-        .hyprbreathe-panel-compact .hyprbreathe-countdown {{ font-size: 42px; }}
-        .hyprbreathe-panel-compact .hyprbreathe-resume,
-        .hyprbreathe-panel-compact .hyprbreathe-message {{ font-size: 15px; }}
-        .hyprbreathe-action {{ min-width: 120px; min-height: 42px; font-size: 16px; }}
+        .vimutti-title {{ font-size: 26px; font-weight: 600; }}
+        .vimutti-countdown {{ font-size: 64px; font-weight: 700; }}
+        .vimutti-resume {{ font-size: 18px; font-weight: 600; }}
+        .vimutti-message {{ font-size: 18px; }}
+        .vimutti-panel-compact .vimutti-title {{ font-size: 21px; }}
+        .vimutti-panel-compact .vimutti-countdown {{ font-size: 42px; }}
+        .vimutti-panel-compact .vimutti-resume,
+        .vimutti-panel-compact .vimutti-message {{ font-size: 15px; }}
+        .vimutti-action {{ min-width: 120px; min-height: 42px; font-size: 16px; }}
         "#,
     );
     let provider = gtk::CssProvider::new();
@@ -805,7 +805,7 @@ fn format_countdown(duration: Duration) -> String {
 
 #[cfg(test)]
 mod tests {
-    use hyprbreathe_core::MonitorIdentity;
+    use vimutti_core::MonitorIdentity;
 
     use super::*;
 
@@ -891,7 +891,7 @@ mod tests {
 
     #[test]
     fn stale_configured_monitor_falls_back_to_focused_output() {
-        let mut config = OverlaySettings::from(&hyprbreathe_config::defaults());
+        let mut config = OverlaySettings::from(&vimutti_config::defaults());
         config.display.mode = DisplayMode::Configured;
         config.display.preferred_monitor = Some("connector:missing".into());
         config.display.fallback = vec![ContentSelector::Focused];

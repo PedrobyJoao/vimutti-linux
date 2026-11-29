@@ -1,12 +1,12 @@
 pub(crate) fn defaults() -> Vec<String> {
-    HYPRBREATHE_MESSAGES
+    VIMUTTI_MESSAGES
         .iter()
         .chain(STRETCHLY_MESSAGES)
         .map(|message| (*message).into())
         .collect()
 }
 
-const HYPRBREATHE_MESSAGES: &[&str] = &[
+const VIMUTTI_MESSAGES: &[&str] = &[
     "Breathing in, I am aware of my in-breath.\nBreathing out, I am aware of my out-breath.",
     "Breathing in, I calm my body.\nBreathing out, I feel ease.",
     "Breathing in, I smile to my body.\nBreathing out, I release the tension in my body. ",

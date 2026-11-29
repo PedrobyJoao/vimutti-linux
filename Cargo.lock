@@ -912,17 +912,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "hyprbreathe"
+name = "vimutti"
 version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
- "hyprbreathe-config",
- "hyprbreathe-core",
- "hyprbreathe-daemon",
- "hyprbreathe-ipc",
- "hyprbreathe-settings",
- "hyprbreathe-wayland-overlay",
+ "vimutti-config",
+ "vimutti-core",
+ "vimutti-daemon",
+ "vimutti-ipc",
+ "vimutti-settings",
+ "vimutti-wayland-overlay",
  "serde_json",
  "tempfile",
  "tokio",
@@ -931,11 +931,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "hyprbreathe-config"
+name = "vimutti-config"
 version = "0.2.0"
 dependencies = [
- "hyprbreathe-coop",
- "hyprbreathe-core",
+ "vimutti-coop",
+ "vimutti-core",
  "nix",
  "tempfile",
  "thiserror",
@@ -943,10 +943,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "hyprbreathe-coop"
+name = "vimutti-coop"
 version = "0.2.0"
 dependencies = [
- "hyprbreathe-core",
+ "vimutti-core",
  "serde",
  "serde_json",
  "thiserror",
@@ -954,7 +954,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "hyprbreathe-core"
+name = "vimutti-core"
 version = "0.2.0"
 dependencies = [
  "humantime",
@@ -964,18 +964,18 @@ dependencies = [
 ]
 
 [[package]]
-name = "hyprbreathe-daemon"
+name = "vimutti-daemon"
 version = "0.2.0"
 dependencies = [
  "anyhow",
  "futures-util",
- "hyprbreathe-config",
- "hyprbreathe-coop",
- "hyprbreathe-core",
- "hyprbreathe-ipc",
- "hyprbreathe-platform-linux",
- "hyprbreathe-scheduler",
- "hyprbreathe-tray",
+ "vimutti-config",
+ "vimutti-coop",
+ "vimutti-core",
+ "vimutti-ipc",
+ "vimutti-platform-linux",
+ "vimutti-scheduler",
+ "vimutti-tray",
  "serde_json",
  "tempfile",
  "tokio",
@@ -985,12 +985,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "hyprbreathe-ipc"
+name = "vimutti-ipc"
 version = "0.2.0"
 dependencies = [
  "fs2",
- "hyprbreathe-config",
- "hyprbreathe-core",
+ "vimutti-config",
+ "vimutti-core",
  "nix",
  "serde",
  "serde_json",
@@ -1002,13 +1002,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "hyprbreathe-platform-linux"
+name = "vimutti-platform-linux"
 version = "0.2.0"
 dependencies = [
  "futures-util",
- "hyprbreathe-config",
- "hyprbreathe-core",
- "hyprbreathe-scheduler",
+ "vimutti-config",
+ "vimutti-core",
+ "vimutti-scheduler",
  "nix",
  "serde",
  "serde_json",
@@ -1022,14 +1022,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "hyprbreathe-relay"
+name = "vimutti-relay"
 version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
  "futures-util",
- "hyprbreathe-coop",
- "hyprbreathe-core",
+ "vimutti-coop",
+ "vimutti-core",
  "serde_json",
  "tokio",
  "tokio-tungstenite",
@@ -1039,13 +1039,13 @@ dependencies = [
 ]
 
 [[package]]
-name = "hyprbreathe-scheduler"
+name = "vimutti-scheduler"
 version = "0.2.0"
 dependencies = [
  "chrono",
- "hyprbreathe-config",
- "hyprbreathe-coop",
- "hyprbreathe-core",
+ "vimutti-config",
+ "vimutti-coop",
+ "vimutti-core",
  "proptest",
  "serde",
  "serde_json",
@@ -1054,14 +1054,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "hyprbreathe-settings"
+name = "vimutti-settings"
 version = "0.2.0"
 dependencies = [
  "glib",
  "gtk4",
- "hyprbreathe-config",
- "hyprbreathe-core",
- "hyprbreathe-ipc",
+ "vimutti-config",
+ "vimutti-core",
+ "vimutti-ipc",
  "serde",
  "serde_json",
  "tempfile",
@@ -1069,24 +1069,24 @@ dependencies = [
 ]
 
 [[package]]
-name = "hyprbreathe-tray"
+name = "vimutti-tray"
 version = "0.2.0"
 dependencies = [
- "hyprbreathe-core",
+ "vimutti-core",
  "ksni",
  "tokio",
 ]
 
 [[package]]
-name = "hyprbreathe-wayland-overlay"
+name = "vimutti-wayland-overlay"
 version = "0.2.0"
 dependencies = [
  "glib",
  "gtk4",
  "gtk4-layer-shell",
- "hyprbreathe-config",
- "hyprbreathe-core",
- "hyprbreathe-platform-linux",
+ "vimutti-config",
+ "vimutti-core",
+ "vimutti-platform-linux",
  "tokio",
  "tracing",
 ]

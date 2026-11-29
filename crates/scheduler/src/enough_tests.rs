@@ -17,7 +17,7 @@ fn scheduler() -> Scheduler {
 }
 
 fn scheduler_at(now: ClockSample) -> Scheduler {
-    let mut config = hyprbreathe_config::defaults();
+    let mut config = vimutti_config::defaults();
     config.enough.enabled = true;
     config.enough.limit = DurationMs(1_000);
     config.enough.poweroff_countdown = DurationMs(200);
@@ -61,7 +61,7 @@ fn disabled_enough_tracks_usage_without_enforcing_a_limit() {
 
 #[test]
 fn guest_snapshots_and_disconnect_do_not_lose_daily_usage() {
-    let mut config = hyprbreathe_config::defaults();
+    let mut config = vimutti_config::defaults();
     config.schedule.mini.duration = DurationMs(100);
     let boot = "host".into();
     let mut host = Scheduler::new(config, boot, clock(0), "test".into());
@@ -93,7 +93,7 @@ fn guest_snapshots_and_disconnect_do_not_lose_daily_usage() {
 
 #[test]
 fn guest_enough_survives_snapshots_until_midnight() {
-    let config = hyprbreathe_config::defaults();
+    let config = vimutti_config::defaults();
     let boot = "host".into();
     let mut host = Scheduler::new(config, boot, clock(0), "test".into());
     host.handle_command(&Command::Mini, clock(1_100)).unwrap();

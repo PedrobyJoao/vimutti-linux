@@ -1,12 +1,10 @@
-Currently changing name from `hyprbreathe` to StopAndBreathe.
-
 Only wayland with hyprland supported right now!
 
 X11 support will come soon
 
-# hyprbreathe
+# Vimutti
 
-hyprbreathe is an opinitiated version of
+Vimutti is an opinionated fork of
 [breakd](https://github.com/simonwinther/breakd) with more
 **strictness** and specifically encouraging the user to practice
 **mindful breathing**.
@@ -30,16 +28,17 @@ See the [roadmap](roadmap.md) for visibility on features.
 
 ### Arch Linux
 
-Install the AUR package and start the user service:
+Once the renamed package is available on the AUR, install it and start
+the user service:
 
 ```bash
-yay -S hyprbreathe
-systemctl --user enable --now hyprbreathe.service
-hyprbreathe status
+yay -S vimutti
+systemctl --user enable --now vimutti.service
+vimutti status
 ```
 
-`hyprbreathe` runs as your user. It does not need root access or
-access to `/dev/input`.
+Vimutti runs as your user. It does not need root access or access to
+`/dev/input`.
 
 ### NixOS
 
@@ -47,25 +46,25 @@ Add the flake and enable its NixOS module:
 
 ```nix
 {
-  inputs.hyprbreathe.url = "github:PedrobyJoao/hyprbreathe";
+  inputs.vimutti.url = "github:PedrobyJoao/vimutti-linux";
 
-  outputs = { nixpkgs, hyprbreathe, ... }: {
+  outputs = { nixpkgs, vimutti, ... }: {
     nixosConfigurations.my-host = nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
       modules = [
-        hyprbreathe.nixosModules.default
-        ({ ... }: { services.hyprbreathe.enable = true; })
+        vimutti.nixosModules.default
+        ({ ... }: { services.vimutti.enable = true; })
       ];
     };
   };
 }
 ```
 
-Update the `hyprbreathe` input when a new release is available, then
+Update the `vimutti` input when a new release is available, then
 rebuild:
 
 ```bash
-nix flake update hyprbreathe
+nix flake update vimutti
 sudo nixos-rebuild switch --flake .#my-host
 ```
 
@@ -73,8 +72,8 @@ For a non-declarative installation, install the package directly and
 enable its user service:
 
 ```bash
-nix profile install github:PedrobyJoao/hyprbreathe
-systemctl --user enable --now hyprbreathe.service
+nix profile install github:PedrobyJoao/vimutti-linux
+systemctl --user enable --now vimutti.service
 ```
 
 The desktop package stays separate from the optional relay package. A
@@ -82,7 +81,7 @@ NixOS machine that will host co-op rooms can enable the small system
 service without installing the GTK desktop application:
 
 ```nix
-services.hyprbreathe-relay = {
+services.vimutti-relay = {
   enable = true;
   listen = "127.0.0.1:8787";
   maxRoomSize = 8;
@@ -92,41 +91,44 @@ services.hyprbreathe-relay = {
 
 Expose that private listener through a TLS reverse proxy before using
 it over the internet. The package is also available directly as
-`.#hyprbreathe-relay`.
+`.#vimutti-relay`.
 
 ## Configure
 
 ### Preferences
 
-`hyprbreathe` works without a configuration file. To change the
-defaults:
+Vimutti works without a configuration file. To change the defaults:
 
 ```bash
-hyprbreathe settings
+vimutti settings
 ```
 
 The settings window covers scheduling, break actions, strict mode,
 display behavior, collaboration, idle recovery, and tray visibility.
 It validates changes before saving and reloads the running daemon.
 Advanced monitor, recovery, message, and logging options remain
-available in TOML:
+available in TOML. Generate an example only if you don't already have
+a config file:
 
 ```bash
-mkdir -p ~/.config/hyprbreathe
-hyprbreathe example-config > ~/.config/hyprbreathe/config.toml
-$EDITOR ~/.config/hyprbreathe/config.toml
-hyprbreathe reload
+config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/vimutti"
+mkdir -p "$config_dir"
+if [ ! -e "$config_dir/config.toml" ]; then
+  (set -o noclobber; vimutti example-config > "$config_dir/config.toml")
+fi
+${EDITOR:-vi} "$config_dir/config.toml"
+vimutti reload
 ```
 
 The default screen-time intervals are 10 minutes for a 20-second Mini,
 30 minutes for a 5-minute Long, and 2 hours for a 30-minute Rest.
 Durations accept values such as `20s`, `7m 30s`, `1h`, and `1h 15m`.
 
-Most changes take effect after `hyprbreathe reload`. Restart the
-service after changing `[logging]`:
+Most changes take effect after `vimutti reload`. Restart the service
+after changing `[logging]`:
 
 ```bash
-systemctl --user restart hyprbreathe.service
+systemctl --user restart vimutti.service
 ```
 
 ### Weekly profiles
@@ -229,14 +231,14 @@ Set `strict.mode` to one of these values:
 Set `strict.inhibit_shortcuts = true` to request standard Wayland
 shortcut inhibition while the overlay is active. With
 `hyprland.submap_fallback = true`, the daemon also enters a temporary
-Hyprland `hyprbreathe` submap because layer surfaces do not reliably
+Hyprland `vimutti` submap because layer surfaces do not reliably
 suppress compositor bindings on every Hyprland version. The submap is
 registered at runtime, checked throughout the break, and reset when
 the break or daemon exits.
 
 This blocks normal Hyprland bindings, including the `SUPER+1..9`
 workspace bindings. It does not change or unbind them. If the daemon
-is forcibly killed, its systemd restart resets a stale `hyprbreathe`
+is forcibly killed, its systemd restart resets a stale `vimutti`
 submap. The manual recovery command is
 `hyprctl dispatch submap reset`.
 
@@ -277,9 +279,9 @@ sound = "warm-rise"
 
 The bundled sound choices are `warm-rise`, `soft-bloom`, `deep-halo`,
 and `clean-chime`. You can select the sound and enable manual resume
-under Actions in `hyprbreathe settings`. While the overlay is waiting
-at zero, it captures the confirmation even when normal pointer input
-is set to `controls` or `none`. The selected sound plays when the
+under Actions in `vimutti settings`. While the overlay is waiting at
+zero, it captures the confirmation even when normal pointer input is
+set to `controls` or `none`. The selected sound plays when the
 countdown reaches zero with either manual or automatic resume.
 
 ### Tray
@@ -315,7 +317,7 @@ postponements.
 
 ## Monitors
 
-Run `hyprbreathe outputs` to list connected monitors and their stable
+Run `vimutti outputs` to list connected monitors and their stable
 identifiers:
 
 ```text
@@ -344,26 +346,26 @@ pointer_mode = "block"
 keyboard_mode = "on-demand"
 ```
 
-If a configured monitor is unavailable, `hyprbreathe` follows the
-entries in `display.fallback`.
+If a configured monitor is unavailable, Vimutti follows the entries in
+`display.fallback`.
 
 ## Commands
 
 ```text
-hyprbreathe status [--ui, --json]
-hyprbreathe postpone
-hyprbreathe mini
-hyprbreathe long
-hyprbreathe rest
-hyprbreathe reload
-hyprbreathe outputs [--json]
-hyprbreathe doctor [--json]
-hyprbreathe coop host --relay <ws://-or-wss://-url>
-hyprbreathe coop join '<invite>'
-hyprbreathe coop status [--json]
-hyprbreathe coop leave
-hyprbreathe settings
-hyprbreathe example-config
+vimutti status [--ui, --json]
+vimutti postpone
+vimutti mini
+vimutti long
+vimutti rest
+vimutti reload
+vimutti outputs [--json]
+vimutti doctor [--json]
+vimutti coop host --relay <ws://-or-wss://-url>
+vimutti coop join '<invite>'
+vimutti coop status [--json]
+vimutti coop leave
+vimutti settings
+vimutti example-config
 ```
 
 `postpone` follows the active strict-mode and postpone settings.
@@ -373,10 +375,10 @@ hyprbreathe example-config
 Check the daemon, desktop integrations, and monitor detection:
 
 ```bash
-hyprbreathe doctor
-hyprbreathe outputs
-systemctl --user status hyprbreathe.service
-journalctl --user -u hyprbreathe.service -f
+vimutti doctor
+vimutti outputs
+systemctl --user status vimutti.service
+journalctl --user -u vimutti.service -f
 ```
 
 If the service cannot see the Wayland or Hyprland environment, import
@@ -385,29 +387,29 @@ the session variables and restart it:
 ```bash
 systemctl --user import-environment \
   WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE DBUS_SESSION_BUS_ADDRESS
-systemctl --user restart hyprbreathe.service
+systemctl --user restart vimutti.service
 ```
 
 ## Development instance
 
 Use the development launcher to run the working tree alongside an
-installed `hyprbreathe` service:
+installed `vimutti` service:
 
 ```bash
 # Terminal 1: build and start the isolated development daemon
-./scripts/hyprbreathe-dev
+./scripts/vimutti-dev
 
 # Terminal 2: control that daemon
-./scripts/hyprbreathe-dev settings
-./scripts/hyprbreathe-dev mini
-./scripts/hyprbreathe-dev status --json
+./scripts/vimutti-dev settings
+./scripts/vimutti-dev mini
+./scripts/vimutti-dev status --json
 ```
 
-The launcher builds the debug binary and selects the `hyprbreathe-dev`
+The launcher builds the debug binary and selects the `vimutti-dev`
 instance. It uses separate configuration, state, IPC, GTK, tray,
 overlay, notification, and Hyprland identities, so the installed
 service does not need to be stopped or restarted. Development settings
-are stored in `~/.config/hyprbreathe-dev/config.toml`.
+are stored in `~/.config/vimutti-dev/config.toml`.
 
 Production and development break overlays can still appear at the same
 time if both schedules become due.
@@ -424,15 +426,14 @@ cargo build --locked --release
 Install the binary and user service:
 
 ```bash
-install -Dm755 target/release/hyprbreathe ~/.local/bin/hyprbreathe
-install -Dm644 packaging/systemd/hyprbreathe-local.service \
-  ~/.config/systemd/user/hyprbreathe.service
-install -Dm644 packaging/io.github.PedrobyJoao.hyprbreathe.settings.desktop \
-  ~/.local/share/applications/io.github.PedrobyJoao.hyprbreathe.settings.desktop
-install -Dm644 crates/platform-linux/assets/*.oga -t ~/.local/share/hyprbreathe
+install -Dm755 target/release/vimutti ~/.local/bin/vimutti
+install -Dm644 packaging/systemd/vimutti-local.service \
+  ~/.config/systemd/user/vimutti.service
+install -Dm644 packaging/io.github.PedrobyJoao.vimutti.settings.desktop \
+  ~/.local/share/applications/io.github.PedrobyJoao.vimutti.settings.desktop
+install -Dm644 crates/platform-linux/assets/*.oga -t ~/.local/share/vimutti
 install -Dm644 THIRD_PARTY_NOTICES.md \
-  ~/.local/share/licenses/hyprbreathe/THIRD_PARTY_NOTICES.md
-install -Dm600 config.example.toml ~/.config/hyprbreathe/config.toml
+  ~/.local/share/licenses/vimutti/THIRD_PARTY_NOTICES.md
 systemctl --user daemon-reload
-systemctl --user enable --now hyprbreathe.service
+systemctl --user enable --now vimutti.service
 ```

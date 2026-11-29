@@ -8,24 +8,24 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use hyprbreathe_coop::{CoopAction, Invite};
-use hyprbreathe_core::{
-    BreakSessionId, Command, CompletionSound, CoopConfig, CoopMode, OverlayLaunch, OverlayRequest,
-    OverlaySettings, Response,
-};
-use hyprbreathe_ipc::{IPC_VERSION, IncomingRequest, Server};
-use hyprbreathe_platform_linux::{
-    DesktopState, EventSoundClient, HyprlandClient, LinuxClock, NotificationClient, PowerEvent,
-    StateStore, probe_wayland_globals, spawn_desktop_monitor, spawn_logind_monitor,
-};
-use hyprbreathe_scheduler::{Effect, Scheduler, SchedulerEvent, SchedulerStatus};
-use hyprbreathe_tray::{TrayAction, TrayController, TrayState};
 use tokio::{
     process::{Child, Command as TokioCommand},
     signal::unix::{SignalKind, signal},
     sync::mpsc,
     time::{Duration, Instant, interval},
 };
+use vimutti_coop::{CoopAction, Invite};
+use vimutti_core::{
+    BreakSessionId, Command, CompletionSound, CoopConfig, CoopMode, OverlayLaunch, OverlayRequest,
+    OverlaySettings, Response,
+};
+use vimutti_ipc::{IPC_VERSION, IncomingRequest, Server};
+use vimutti_platform_linux::{
+    DesktopState, EventSoundClient, HyprlandClient, LinuxClock, NotificationClient, PowerEvent,
+    StateStore, probe_wayland_globals, spawn_desktop_monitor, spawn_logind_monitor,
+};
+use vimutti_scheduler::{Effect, Scheduler, SchedulerEvent, SchedulerStatus};
+use vimutti_tray::{TrayAction, TrayController, TrayState};
 
 mod coop;
 
@@ -35,10 +35,10 @@ mod reload_tests;
 use coop::{AcceptedEvent, CoopRuntime};
 
 pub async fn run() -> Result<()> {
-    let instance = hyprbreathe_config::RuntimeInstance::current();
-    let mut config = hyprbreathe_config::load().context("load configuration")?;
-    let socket_path = hyprbreathe_config::socket_path();
-    let state_store = StateStore::new(hyprbreathe_config::state_path());
+    let instance = vimutti_config::RuntimeInstance::current();
+    let mut config = vimutti_config::load().context("load configuration")?;
+    let socket_path = vimutti_config::socket_path();
+    let state_store = StateStore::new(vimutti_config::state_path());
     let clock = LinuxClock;
     let now = clock.sample()?;
     let boot_id = clock.boot_id()?;
@@ -95,7 +95,7 @@ pub async fn run() -> Result<()> {
     }
     state_store.save(&scheduler.snapshot())?;
 
-    let notifications = NotificationClient::new(instance.name());
+    let notifications = NotificationClient::new(instance.display_name());
     let event_sounds = match EventSoundClient::new(&completion_sound_directory(instance)) {
         Ok(client) => Some(client),
         Err(error) => {
@@ -120,7 +120,7 @@ pub async fn run() -> Result<()> {
     .await;
 
     let (tray_sender, mut tray_receiver) = mpsc::unbounded_channel();
-    let mut tray = TrayController::new(tray_sender, instance.name());
+    let mut tray = TrayController::new(tray_sender, instance.name(), instance.display_name());
     let mut tray_enabled = config.tray.enabled;
     if let Err(error) = tray
         .set_enabled(tray_enabled, tray_state(scheduler.status(now)))
@@ -419,14 +419,14 @@ pub async fn run() -> Result<()> {
     Ok(())
 }
 
-fn completion_sound_directory(instance: hyprbreathe_config::RuntimeInstance) -> PathBuf {
+fn completion_sound_directory(instance: vimutti_config::RuntimeInstance) -> PathBuf {
     match instance {
-        hyprbreathe_config::RuntimeInstance::Production => std::env::current_exe()
+        vimutti_config::RuntimeInstance::Production => std::env::current_exe()
             .ok()
             .and_then(|executable| installed_data_directory(&executable))
             .filter(|directory| directory.is_dir())
-            .unwrap_or_else(|| PathBuf::from("/usr/share/hyprbreathe")),
-        hyprbreathe_config::RuntimeInstance::Development => {
+            .unwrap_or_else(|| PathBuf::from("/usr/share/vimutti")),
+        vimutti_config::RuntimeInstance::Development => {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../platform-linux/assets")
         }
     }
@@ -436,11 +436,11 @@ fn installed_data_directory(executable: &Path) -> Option<PathBuf> {
     executable
         .parent()?
         .parent()
-        .map(|prefix| prefix.join("share/hyprbreathe"))
+        .map(|prefix| prefix.join("share/vimutti"))
 }
 
 async fn spawn_settings() -> Result<()> {
-    let executable = std::env::current_exe().context("resolve hyprbreathe executable")?;
+    let executable = std::env::current_exe().context("resolve vimutti executable")?;
     let mut child = TokioCommand::new(executable)
         .arg("settings")
         .stdin(Stdio::null())
@@ -462,7 +462,7 @@ async fn handle_request(
     clock: &LinuxClock,
     state_store: &StateStore,
     scheduler: &mut Scheduler,
-    config: &mut hyprbreathe_core::AppConfig,
+    config: &mut vimutti_core::AppConfig,
     config_reload_error: &mut Option<String>,
     overlay: &mut OverlaySupervisor,
     notifications: &NotificationClient,
@@ -520,7 +520,7 @@ async fn execute_command(
     clock: &LinuxClock,
     state_store: &StateStore,
     scheduler: &mut Scheduler,
-    config: &mut hyprbreathe_core::AppConfig,
+    config: &mut vimutti_core::AppConfig,
     config_reload_error: &mut Option<String>,
     overlay: &mut OverlaySupervisor,
     notifications: &NotificationClient,
@@ -552,14 +552,14 @@ async fn execute_command(
             Ok(("outputs".into(), Some(serde_json::to_value(outputs)?)))
         }
         Command::Doctor => {
-            let instance = hyprbreathe_config::RuntimeInstance::current();
+            let instance = vimutti_config::RuntimeInstance::current();
             let break_submap = instance.hyprland_submap();
             let hyprland = HyprlandClient::from_env().ok();
             let hyprland_current_submap = match &hyprland {
                 Some(client) => client.current_submap().await.ok(),
                 None => None,
             };
-            let hyprbreathe_submap_registered = match &hyprland {
+            let vimutti_submap_registered = match &hyprland {
                 Some(client) => client.submap_exists(break_submap).await.ok(),
                 None => None,
             };
@@ -575,15 +575,15 @@ async fn execute_command(
             };
             let report = serde_json::json!({
                 "instance": instance.name(),
-                "config_path": hyprbreathe_config::config_path(),
+                "config_path": vimutti_config::config_path(),
                 "state_path": state_store.path(),
-                "socket_path": hyprbreathe_config::socket_path(),
+                "socket_path": vimutti_config::socket_path(),
                 "wayland_display": std::env::var("WAYLAND_DISPLAY").ok(),
                 "hyprland_ipc": hyprland.as_ref().is_some_and(HyprlandClient::available),
                 "hyprland": {
                     "submap_fallback_enabled": config.hyprland.submap_fallback,
                     "current_submap": hyprland_current_submap,
-                    "hyprbreathe_submap_registered": hyprbreathe_submap_registered,
+                    "vimutti_submap_registered": vimutti_submap_registered,
                 },
                 "idle": {
                     "source": "hyprland-display-power-and-lock",
@@ -619,7 +619,7 @@ async fn execute_command(
                 room_token: Some(invite.room_token().into()),
                 disconnect_grace: config.coop.disconnect_grace,
             };
-            hyprbreathe_config::save(config)?;
+            vimutti_config::save(config)?;
             coop.reconfigure(config.coop.clone());
             Ok((
                 "co-op room created".into(),
@@ -637,7 +637,7 @@ async fn execute_command(
                 room_token: Some(invite.room_token().into()),
                 disconnect_grace: config.coop.disconnect_grace,
             };
-            hyprbreathe_config::save(config)?;
+            vimutti_config::save(config)?;
             coop.reconfigure(config.coop.clone());
             overlay.stop_any().await;
             Ok(("joining co-op room".into(), Some(coop.status_json())))
@@ -648,7 +648,7 @@ async fn execute_command(
                 disconnect_grace,
                 ..CoopConfig::default()
             };
-            hyprbreathe_config::save(config)?;
+            vimutti_config::save(config)?;
             coop.reconfigure(config.coop.clone());
             let effects = scheduler.reset_after_coop_disconnect(now);
             state_store.save(&scheduler.snapshot())?;
@@ -668,7 +668,7 @@ async fn execute_command(
         Command::Reload => {
             let previous_coop = config.coop.clone();
             let prepared: Result<_> = (|| {
-                let updated = hyprbreathe_config::load()?;
+                let updated = vimutti_config::load()?;
                 let mut candidate = scheduler.clone();
                 candidate.replace_config(updated.clone(), now);
                 let effects = if updated.coop != previous_coop
@@ -755,11 +755,11 @@ async fn execute_command(
 
 fn status_data(
     scheduler: &Scheduler,
-    now: hyprbreathe_core::ClockSample,
+    now: vimutti_core::ClockSample,
     reload_error: &Option<String>,
 ) -> Result<serde_json::Value> {
     let mut data = serde_json::to_value(scheduler.status(now))?;
-    let configuration = hyprbreathe_core::ConfigurationStatus {
+    let configuration = vimutti_core::ConfigurationStatus {
         reload_error: reload_error.clone(),
         pending: scheduler.has_pending_config(),
     };
@@ -809,7 +809,7 @@ impl HyprlandShortcutGuard {
         }
     }
 
-    async fn initialize(&mut self, config: &hyprbreathe_core::AppConfig) {
+    async fn initialize(&mut self, config: &vimutti_core::AppConfig) {
         if !submap_fallback_available(config) {
             return;
         }
@@ -818,18 +818,18 @@ impl HyprlandShortcutGuard {
             return;
         };
         match client.reset_submap_if_active(self.submap).await {
-            Ok(true) => tracing::warn!("reset stale hyprbreathe Hyprland submap"),
+            Ok(true) => tracing::warn!("reset stale vimutti Hyprland submap"),
             Ok(false) => {}
             Err(error) => tracing::warn!(%error, "failed to inspect stale Hyprland submap"),
         }
         if let Err(error) = client.ensure_submap(self.submap).await {
-            tracing::warn!(%error, "failed to register hyprbreathe Hyprland submap");
+            tracing::warn!(%error, "failed to register vimutti Hyprland submap");
         }
     }
 
     async fn reconcile(
         &mut self,
-        config: &hyprbreathe_core::AppConfig,
+        config: &vimutti_core::AppConfig,
         inhibit_shortcuts: bool,
         status: &SchedulerStatus,
     ) {
@@ -858,7 +858,7 @@ impl HyprlandShortcutGuard {
             return;
         };
         if let Err(error) = client.ensure_submap(self.submap).await {
-            tracing::warn!(%error, "failed to register hyprbreathe Hyprland submap");
+            tracing::warn!(%error, "failed to register vimutti Hyprland submap");
             return;
         }
         let current = match client.current_submap().await {
@@ -878,9 +878,9 @@ impl HyprlandShortcutGuard {
         match client.set_submap(self.submap).await {
             Ok(()) => {
                 self.blocking = true;
-                tracing::info!("entered hyprbreathe Hyprland submap");
+                tracing::info!("entered vimutti Hyprland submap");
             }
-            Err(error) => tracing::warn!(%error, "failed to enter hyprbreathe Hyprland submap"),
+            Err(error) => tracing::warn!(%error, "failed to enter vimutti Hyprland submap"),
         }
     }
 
@@ -904,8 +904,8 @@ impl HyprlandShortcutGuard {
                 client.set_submap("reset").await
             };
             match result {
-                Ok(()) => tracing::info!("left hyprbreathe Hyprland submap"),
-                Err(error) => tracing::warn!(%error, "failed to leave hyprbreathe Hyprland submap"),
+                Ok(()) => tracing::info!("left vimutti Hyprland submap"),
+                Err(error) => tracing::warn!(%error, "failed to leave vimutti Hyprland submap"),
             }
         }
         self.blocking = false;
@@ -914,14 +914,14 @@ impl HyprlandShortcutGuard {
     }
 }
 
-fn submap_fallback_available(config: &hyprbreathe_core::AppConfig) -> bool {
+fn submap_fallback_available(config: &vimutti_core::AppConfig) -> bool {
     config.hyprland.enabled && config.hyprland.submap_fallback
 }
 
 fn persist_if_changed(
     state_store: &StateStore,
     scheduler: &Scheduler,
-    previous: &hyprbreathe_scheduler::Snapshot,
+    previous: &vimutti_scheduler::Snapshot,
 ) -> Result<()> {
     if &scheduler.snapshot() != previous {
         state_store.save(&scheduler.snapshot())?;
@@ -954,7 +954,7 @@ async fn apply_effects(
             Effect::RequestPoweroff { session_id } => {
                 let result = tokio::time::timeout(
                     Duration::from_secs(10),
-                    hyprbreathe_platform_linux::request_poweroff(),
+                    vimutti_platform_linux::request_poweroff(),
                 )
                 .await;
                 let error = match result {
@@ -1004,7 +1004,7 @@ async fn apply_effects(
                     let _ = notifications
                         .notify(
                             "Break overlay unavailable",
-                            "The break timer is still running. Check hyprbreathe doctor and the user journal.",
+                            "The break timer is still running. Check vimutti doctor and the user journal.",
                         )
                         .await;
                 }
@@ -1026,12 +1026,12 @@ struct OverlaySupervisor {
 
 impl Default for OverlaySupervisor {
     fn default() -> Self {
-        Self::new(&hyprbreathe_config::defaults())
+        Self::new(&vimutti_config::defaults())
     }
 }
 
 impl OverlaySupervisor {
-    fn new(config: &hyprbreathe_core::AppConfig) -> Self {
+    fn new(config: &vimutti_core::AppConfig) -> Self {
         Self {
             active: None,
             retry: None,
@@ -1137,7 +1137,7 @@ fn overlay_command(launch: &OverlayLaunch) -> Result<TokioCommand> {
     let mut command = TokioCommand::new(executable);
     command
         .arg("overlay")
-        .env("HYPRBREATHE_OVERLAY_SPEC", serialized)
+        .env("VIMUTTI_OVERLAY_SPEC", serialized)
         .env("WAYLAND_DISPLAY", &wayland_display)
         .env("XDG_SESSION_TYPE", "wayland")
         .stdin(Stdio::null())
@@ -1236,9 +1236,9 @@ mod tests {
     use super::*;
 
     fn enough_request() -> OverlayRequest {
-        OverlayRequest::Enough(hyprbreathe_core::EnoughOverlaySpec {
+        OverlayRequest::Enough(vimutti_core::EnoughOverlaySpec {
             session_id: BreakSessionId::new(),
-            poweroff_countdown: hyprbreathe_core::DurationMs(180_000),
+            poweroff_countdown: vimutti_core::DurationMs(180_000),
             deadline_boot_ms: None,
             error: None,
         })
@@ -1328,9 +1328,9 @@ mod tests {
 
     #[tokio::test]
     async fn acknowledgment_replaces_retry_and_midnight_cancels_it() {
-        use hyprbreathe_core::{ClockSample, DurationMs};
+        use vimutti_core::{ClockSample, DurationMs};
 
-        let mut config = hyprbreathe_config::defaults();
+        let mut config = vimutti_config::defaults();
         config.enough.enabled = true;
         config.enough.limit = DurationMs(1);
         config.enough.poweroff_countdown = DurationMs(200);
@@ -1406,17 +1406,15 @@ mod tests {
     #[test]
     fn installed_data_directory_follows_the_executable_prefix() {
         assert_eq!(
-            installed_data_directory(Path::new("/nix/store/hash-hyprbreathe/bin/hyprbreathe")),
-            Some(PathBuf::from(
-                "/nix/store/hash-hyprbreathe/share/hyprbreathe"
-            ))
+            installed_data_directory(Path::new("/nix/store/hash-vimutti/bin/vimutti")),
+            Some(PathBuf::from("/nix/store/hash-vimutti/share/vimutti"))
         );
     }
 
     #[test]
     fn discovers_the_only_live_wayland_socket() {
         let runtime_dir = std::env::temp_dir().join(format!(
-            "hyprbreathe-wayland-discovery-{}",
+            "vimutti-wayland-discovery-{}",
             uuid::Uuid::new_v4()
         ));
         fs::create_dir(&runtime_dir).unwrap();

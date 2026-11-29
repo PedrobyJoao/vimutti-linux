@@ -1,16 +1,16 @@
 use super::*;
-use hyprbreathe_core::OverlaySpec;
-use hyprbreathe_core::{AppConfig, Request};
-use hyprbreathe_core::{BreakKind, DurationMs, EnoughOverlaySpec};
 use tokio::sync::oneshot;
+use vimutti_core::OverlaySpec;
+use vimutti_core::{AppConfig, Request};
+use vimutti_core::{BreakKind, DurationMs, EnoughOverlaySpec};
 
 #[test]
 fn rejected_reload_keeps_settings_and_reports_until_success() {
     let directory = tempfile::tempdir().unwrap();
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "reload_tests::reload_child", "--nocapture"])
-        .env("HYPRBREATHE_TEST_RELOAD", "1")
-        .env("HYPRBREATHE_INSTANCE", "")
+        .env("VIMUTTI_TEST_RELOAD", "1")
+        .env("VIMUTTI_INSTANCE", "")
         .env("WAYLAND_DISPLAY", "unused-test-display")
         .env("XDG_CONFIG_HOME", directory.path())
         .output()
@@ -81,7 +81,7 @@ impl Daemon {
                 error: None,
             }),
         ];
-        let path = hyprbreathe_config::config_path().with_file_name("launch.json");
+        let path = vimutti_config::config_path().with_file_name("launch.json");
         for request in requests {
             self.overlay.start(request.clone()).await.unwrap();
             let encoded = fs::read_to_string(&path).unwrap();
@@ -100,13 +100,9 @@ fn capture_launch(launch: &OverlayLaunch) -> Result<TokioCommand> {
     let encoded = command
         .as_std()
         .get_envs()
-        .find_map(|(key, value)| {
-            (key == "HYPRBREATHE_OVERLAY_SPEC")
-                .then_some(value)
-                .flatten()
-        })
+        .find_map(|(key, value)| (key == "VIMUTTI_OVERLAY_SPEC").then_some(value).flatten())
         .unwrap();
-    let path = hyprbreathe_config::config_path().with_file_name("launch.json");
+    let path = vimutti_config::config_path().with_file_name("launch.json");
     fs::write(path, encoded.as_encoded_bytes())?;
     let mut harmless = TokioCommand::new(std::env::current_exe()?);
     harmless
@@ -118,15 +114,15 @@ fn capture_launch(launch: &OverlayLaunch) -> Result<TokioCommand> {
 
 #[tokio::test]
 async fn reload_child() {
-    if std::env::var_os("HYPRBREATHE_TEST_RELOAD").is_none() {
+    if std::env::var_os("VIMUTTI_TEST_RELOAD").is_none() {
         return;
     }
-    let path = hyprbreathe_config::config_path();
-    let mut config = hyprbreathe_config::defaults();
+    let path = vimutti_config::config_path();
+    let mut config = vimutti_config::defaults();
     config.daily_config_lock.enabled = true;
     config.display.dim_color = "#112233".into();
     config.hyprland.enabled = false;
-    hyprbreathe_config::save_to(&path, &config).unwrap();
+    vimutti_config::save_to(&path, &config).unwrap();
     let now = LinuxClock.sample().unwrap();
     let scheduler = Scheduler::new(config.clone(), "boot".into(), now, "unused".into());
     let (sender, _receiver) = mpsc::channel(1);
@@ -156,9 +152,9 @@ async fn reload_child() {
     assert_eq!(data["configuration"]["pending"], false);
 
     let mut requested = config.clone();
-    requested.schedule.mini.interval = hyprbreathe_core::DurationMs(1_500_000);
+    requested.schedule.mini.interval = vimutti_core::DurationMs(1_500_000);
     requested.display.dim_color = "#223344".into();
-    hyprbreathe_config::save_to(&path, &requested).unwrap();
+    vimutti_config::save_to(&path, &requested).unwrap();
     // Fail persistence deterministically: config.toml is a file,
     // so it cannot also be the state directory.
     daemon.store = StateStore::new(path.join("blocked.json"));

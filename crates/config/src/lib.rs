@@ -5,21 +5,21 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use hyprbreathe_core::{AppConfig, DurationMs};
-use hyprbreathe_core::{BreakTiming, LongBreakTiming, RestBreakTiming};
-use hyprbreathe_core::{CompletionConfig, CompletionSound};
-use hyprbreathe_core::{ContentConfig, ContentSelector};
-use hyprbreathe_core::{CoopConfig, CoopMode};
-use hyprbreathe_core::{DisplayConfig, DisplayMode};
-use hyprbreathe_core::{FullscreenBehavior, FullscreenConfig};
-use hyprbreathe_core::{HyprlandConfig, LoggingConfig, TrayConfig};
-use hyprbreathe_core::{KeyboardMode, Layer, PointerMode};
-use hyprbreathe_core::{MissedBreakPolicy, RecoveryConfig};
-use hyprbreathe_core::{NotificationsConfig, ScheduleConfig};
-use hyprbreathe_core::{PostponeConfig, PostponeRule};
-use hyprbreathe_core::{StartupConfig, StrictConfig, StrictMode};
 use nix::unistd::Uid;
 use thiserror::Error;
+use vimutti_core::{AppConfig, DurationMs};
+use vimutti_core::{BreakTiming, LongBreakTiming, RestBreakTiming};
+use vimutti_core::{CompletionConfig, CompletionSound};
+use vimutti_core::{ContentConfig, ContentSelector};
+use vimutti_core::{CoopConfig, CoopMode};
+use vimutti_core::{DisplayConfig, DisplayMode};
+use vimutti_core::{FullscreenBehavior, FullscreenConfig};
+use vimutti_core::{HyprlandConfig, LoggingConfig, TrayConfig};
+use vimutti_core::{KeyboardMode, Layer, PointerMode};
+use vimutti_core::{MissedBreakPolicy, RecoveryConfig};
+use vimutti_core::{NotificationsConfig, ScheduleConfig};
+use vimutti_core::{PostponeConfig, PostponeRule};
+use vimutti_core::{StartupConfig, StrictConfig, StrictMode};
 
 mod messages;
 
@@ -27,7 +27,7 @@ mod messages;
 mod profiles_tests;
 
 pub const CONFIG_SCHEMA_VERSION: u32 = 1;
-pub const INSTANCE_ENV: &str = "HYPRBREATHE_INSTANCE";
+pub const INSTANCE_ENV: &str = "VIMUTTI_INSTANCE";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeInstance {
@@ -49,15 +49,22 @@ impl RuntimeInstance {
 
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Production => "hyprbreathe",
-            Self::Development => "hyprbreathe-dev",
+            Self::Production => "vimutti",
+            Self::Development => "vimutti-dev",
+        }
+    }
+
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            Self::Production => "Vimutti",
+            Self::Development => "Vimutti (development)",
         }
     }
 
     pub const fn settings_application_id(self) -> &'static str {
         match self {
-            Self::Production => "io.github.PedrobyJoao.hyprbreathe.settings",
-            Self::Development => "io.github.PedrobyJoao.hyprbreathe.settings.dev",
+            Self::Production => "io.github.PedrobyJoao.vimutti.settings",
+            Self::Development => "io.github.PedrobyJoao.vimutti.settings.dev",
         }
     }
 
@@ -65,26 +72,26 @@ impl RuntimeInstance {
         match self {
             Self::Production => {
                 "io.github.PedrobyJoao.\
-                hyprbreathe.status"
+                vimutti.status"
             }
             Self::Development => {
                 "io.github.PedrobyJoao.\
-                hyprbreathe.status.dev"
+                vimutti.status.dev"
             }
         }
     }
 
     pub const fn overlay_application_id(self) -> &'static str {
         match self {
-            Self::Production => "io.github.PedrobyJoao.hyprbreathe.Overlay",
-            Self::Development => "io.github.PedrobyJoao.hyprbreathe.Overlay.Dev",
+            Self::Production => "io.github.PedrobyJoao.vimutti.Overlay",
+            Self::Development => "io.github.PedrobyJoao.vimutti.Overlay.Dev",
         }
     }
 
     pub const fn overlay_namespace(self) -> &'static str {
         match self {
-            Self::Production => "hyprbreathe-overlay",
-            Self::Development => "hyprbreathe-dev-overlay",
+            Self::Production => "vimutti-overlay",
+            Self::Development => "vimutti-dev-overlay",
         }
     }
 
@@ -440,7 +447,7 @@ fn validate_effective(config: &AppConfig) -> Result<(), ConfigError> {
         let relay_url = config.coop.relay_url.as_deref().ok_or_else(|| {
             ConfigError::Validation("coop.relay_url is required in host or guest mode".into())
         })?;
-        if !hyprbreathe_coop::valid_relay_url(relay_url) {
+        if !vimutti_coop::valid_relay_url(relay_url) {
             return Err(ConfigError::Validation(
                 "coop.relay_url must be a ws:// or wss:// URL without a fragment".into(),
             ));
@@ -448,7 +455,7 @@ fn validate_effective(config: &AppConfig) -> Result<(), ConfigError> {
         let room_token = config.coop.room_token.as_deref().ok_or_else(|| {
             ConfigError::Validation("coop.room_token is required in host or guest mode".into())
         })?;
-        if !hyprbreathe_coop::valid_room_token(room_token) {
+        if !vimutti_coop::valid_room_token(room_token) {
             return Err(ConfigError::Validation(
                 "coop.room_token must contain exactly 32 hexadecimal characters".into(),
             ));
@@ -690,7 +697,7 @@ mod tests {
     #[test]
     fn save_is_atomic_private_and_loadable() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("hyprbreathe/config.toml");
+        let path = directory.path().join("vimutti/config.toml");
         let config = defaults();
 
         save_to(&path, &config).unwrap();

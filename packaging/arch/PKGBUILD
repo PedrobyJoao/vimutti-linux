@@ -1,15 +1,18 @@
 # Maintainer: Simon Winther <simonwinther@users.noreply.github.com>
-pkgname=hyprbreathe
+# Local template: supply vimutti.tar.gz containing a vimutti-$pkgver/ tree.
+# For distribution, use the checksummed PKGBUILD and .SRCINFO generated
+# by scripts/build-arch-package.sh and attached to each release.
+pkgname=vimutti
 pkgver=0.2.0 # x-release-please-version
 pkgrel=1
 pkgdesc='Wayland-native break reminder with multi-monitor overlays'
 arch=('x86_64')
-url='https://github.com/PedrobyJoao/hyprbreathe'
+url='https://github.com/PedrobyJoao/vimutti-linux'
 license=('MIT' 'BSD-2-Clause')
 depends=('cairo' 'glib2' 'glibc' 'graphene' 'gtk4' 'gtk4-layer-shell' 'libcanberra')
 makedepends=('cargo' 'pkgconf')
 options=('!debug')
-source=("$pkgname-$pkgver.tar.gz::$url/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
+source=("$pkgname.tar.gz")
 sha256sums=('SKIP')
 
 prepare() {
@@ -39,17 +42,17 @@ check() {
 
 package() {
   cd "$pkgname-$pkgver"
-  install -Dm755 "$srcdir/target/release/hyprbreathe" "$pkgdir/usr/bin/hyprbreathe"
-  install -dm755 "$pkgdir/usr/share/hyprbreathe"
-  install -m644 crates/platform-linux/assets/*.oga "$pkgdir/usr/share/hyprbreathe/"
-  install -Dm644 packaging/systemd/hyprbreathe.service \
-    "$pkgdir/usr/lib/systemd/user/hyprbreathe.service"
-  install -Dm644 packaging/io.github.PedrobyJoao.hyprbreathe.settings.desktop \
-    "$pkgdir/usr/share/applications/io.github.PedrobyJoao.hyprbreathe.settings.desktop"
+  install -Dm755 "$srcdir/target/release/vimutti" "$pkgdir/usr/bin/vimutti"
+  install -dm755 "$pkgdir/usr/share/vimutti"
+  install -m644 crates/platform-linux/assets/*.oga "$pkgdir/usr/share/vimutti/"
+  install -Dm644 packaging/systemd/vimutti.service \
+    "$pkgdir/usr/lib/systemd/user/vimutti.service"
+  install -Dm644 packaging/io.github.PedrobyJoao.vimutti.settings.desktop \
+    "$pkgdir/usr/share/applications/io.github.PedrobyJoao.vimutti.settings.desktop"
   install -Dm644 config.example.toml \
-    "$pkgdir/usr/share/doc/hyprbreathe/config.example.toml"
-  install -Dm644 README.md "$pkgdir/usr/share/doc/hyprbreathe/README.md"
-  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/hyprbreathe/LICENSE"
+    "$pkgdir/usr/share/doc/vimutti/config.example.toml"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/vimutti/README.md"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/vimutti/LICENSE"
   install -Dm644 THIRD_PARTY_NOTICES.md \
-    "$pkgdir/usr/share/licenses/hyprbreathe/THIRD_PARTY_NOTICES.md"
+    "$pkgdir/usr/share/licenses/vimutti/THIRD_PARTY_NOTICES.md"
 }

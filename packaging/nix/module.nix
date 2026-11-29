@@ -7,31 +7,31 @@
 }:
 
 let
-  cfg = config.services.hyprbreathe;
-  relayCfg = config.services.hyprbreathe-relay;
-  defaultPackage = self.packages.${pkgs.stdenv.hostPlatform.system}.hyprbreathe;
-  defaultRelayPackage = self.packages.${pkgs.stdenv.hostPlatform.system}.hyprbreathe-relay;
+  cfg = config.services.vimutti;
+  relayCfg = config.services.vimutti-relay;
+  defaultPackage = self.packages.${pkgs.stdenv.hostPlatform.system}.vimutti;
+  defaultRelayPackage = self.packages.${pkgs.stdenv.hostPlatform.system}.vimutti-relay;
 in
 {
-  options.services.hyprbreathe = {
-    enable = lib.mkEnableOption "the hyprbreathe Wayland break reminder";
+  options.services.vimutti = {
+    enable = lib.mkEnableOption "the Vimutti Wayland break reminder";
 
     package = lib.mkOption {
       type = lib.types.package;
       default = defaultPackage;
-      defaultText = lib.literalExpression "inputs.hyprbreathe.packages.${pkgs.stdenv.hostPlatform.system}.hyprbreathe";
-      description = "The hyprbreathe package to run.";
+      defaultText = lib.literalExpression "inputs.vimutti.packages.${pkgs.stdenv.hostPlatform.system}.vimutti";
+      description = "The Vimutti package to run.";
     };
   };
 
-  options.services.hyprbreathe-relay = {
-    enable = lib.mkEnableOption "the hyprbreathe co-op relay";
+  options.services.vimutti-relay = {
+    enable = lib.mkEnableOption "the Vimutti co-op relay";
 
     package = lib.mkOption {
       type = lib.types.package;
       default = defaultRelayPackage;
-      defaultText = lib.literalExpression "inputs.hyprbreathe.packages.${pkgs.stdenv.hostPlatform.system}.hyprbreathe-relay";
-      description = "The standalone hyprbreathe relay package to run.";
+      defaultText = lib.literalExpression "inputs.vimutti.packages.${pkgs.stdenv.hostPlatform.system}.vimutti-relay";
+      description = "The standalone Vimutti relay package to run.";
     };
 
     listen = lib.mkOption {
@@ -57,7 +57,7 @@ in
     (lib.mkIf cfg.enable {
       environment.systemPackages = [ cfg.package ];
 
-      systemd.user.services.hyprbreathe = {
+      systemd.user.services.vimutti = {
         description = "Wayland-native break reminder";
         partOf = [ "graphical-session.target" ];
         after = [ "graphical-session.target" ];
@@ -75,8 +75,8 @@ in
     (lib.mkIf relayCfg.enable {
       environment.systemPackages = [ relayCfg.package ];
 
-      systemd.services.hyprbreathe-relay = {
-        description = "hyprbreathe co-op relay";
+      systemd.services.vimutti-relay = {
+        description = "Vimutti co-op relay";
         wantedBy = [ "multi-user.target" ];
         after = [ "network.target" ];
         serviceConfig = {

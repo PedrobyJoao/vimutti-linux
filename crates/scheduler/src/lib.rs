@@ -1,11 +1,11 @@
-use hyprbreathe_coop::{CoopPhase, CoopPolicy, CoopSnapshot, ScheduledBreak, SharedBreak};
-use hyprbreathe_core::ReminderCountdowns;
-use hyprbreathe_core::{
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+use vimutti_coop::{CoopPhase, CoopPolicy, CoopSnapshot, ScheduledBreak, SharedBreak};
+use vimutti_core::ReminderCountdowns;
+use vimutti_core::{
     AppConfig, BreakKind, BreakSessionId, ClockSample, Command, DueBreakId, DurationMs,
     MissedBreakPolicy, OverlaySpec, StrictMode,
 };
-use serde::{Deserialize, Serialize};
-use thiserror::Error;
 
 mod enough;
 pub use enough::{EnoughSession, EnoughTimer};
@@ -192,7 +192,7 @@ pub enum SchedulerEvent {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
-    StartEnoughOverlay(hyprbreathe_core::EnoughOverlaySpec),
+    StartEnoughOverlay(vimutti_core::EnoughOverlaySpec),
     RequestPoweroff {
         session_id: BreakSessionId,
     },
@@ -1772,8 +1772,8 @@ fn awaiting_manual_resume(active: &ActiveBreak, now: ClockSample) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use hyprbreathe_config::defaults;
     use proptest::prelude::*;
+    use vimutti_config::defaults;
 
     use super::*;
 
@@ -1796,12 +1796,7 @@ mod tests {
         config.notifications.mini_lead = DurationMs::from_millis(100);
         config.notifications.long_lead = DurationMs::from_millis(100);
         config.notifications.rest_lead = DurationMs::from_millis(100);
-        Scheduler::new(
-            config,
-            "boot".into(),
-            clock(0),
-            "/tmp/hyprbreathe.sock".into(),
-        )
+        Scheduler::new(config, "boot".into(), clock(0), "/tmp/vimutti.sock".into())
     }
 
     #[test]
@@ -2105,7 +2100,7 @@ mod tests {
             scheduler.config.clone(),
             "boot".into(),
             clock(101),
-            "/tmp/hyprbreathe.sock".into(),
+            "/tmp/vimutti.sock".into(),
             scheduler.snapshot(),
         );
         assert!(
@@ -2595,7 +2590,7 @@ mod tests {
             active.config.clone(),
             "boot".into(),
             clock(10),
-            "/tmp/hyprbreathe.sock".into(),
+            "/tmp/vimutti.sock".into(),
             active.snapshot(),
         );
         let status = restored.status(clock(10));
@@ -2619,7 +2614,7 @@ mod tests {
             config,
             "boot".into(),
             clock(2_000),
-            "/tmp/hyprbreathe.sock".into(),
+            "/tmp/vimutti.sock".into(),
             scheduler.snapshot(),
         );
         assert_eq!(restored.status(clock(2_000)).remaining_ms, Some(1_000));
@@ -2764,7 +2759,7 @@ mod tests {
             scheduler.config.clone(),
             "boot".into(),
             clock(500),
-            "/tmp/hyprbreathe.sock".into(),
+            "/tmp/vimutti.sock".into(),
             snapshot,
         );
         restored.handle_event(SchedulerEvent::Tick, clock(600));

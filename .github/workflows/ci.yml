@@ -126,7 +126,7 @@ jobs:
       - name: Verify release Nix package
         if: ${{ steps.release.outputs.release_created == 'true' }}
         run: >-
-          nix build .#hyprbreathe .#hyprbreathe-relay
+          nix build .#vimutti .#vimutti-relay
           --print-build-logs
 
       - name: Build source archive
@@ -176,7 +176,7 @@ jobs:
         run: |
           gh release upload "$RELEASE_TAG" \
             "$SOURCE_ARCHIVE" \
-            dist/arch/hyprbreathe-*.pkg.tar.zst \
+            dist/arch/vimutti-*.pkg.tar.zst \
             dist/arch/PKGBUILD \
             dist/arch/.SRCINFO \
             --clobber

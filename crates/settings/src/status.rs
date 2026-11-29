@@ -2,11 +2,11 @@ use std::{cell::Cell, ffi::OsStr, rc::Rc};
 
 use gtk::{gio, prelude::*};
 use gtk4 as gtk;
-use hyprbreathe_core::{BreakKind, Command, ReminderCountdowns};
 use serde::Deserialize;
+use vimutti_core::{BreakKind, Command, ReminderCountdowns};
 
 pub fn run() -> Result<(), String> {
-    let instance = hyprbreathe_config::RuntimeInstance::current();
+    let instance = vimutti_config::RuntimeInstance::current();
     let application = gtk::Application::builder()
         .application_id(instance.status_application_id())
         .build();
@@ -36,7 +36,7 @@ struct Status {
     daily_remaining_ms: DailyRemaining,
     enough: DailyUsage,
     #[serde(default)]
-    configuration: hyprbreathe_core::ConfigurationStatus,
+    configuration: vimutti_core::ConfigurationStatus,
 }
 
 #[derive(Debug, Deserialize)]
@@ -230,7 +230,7 @@ impl Widgets {
 
 fn build_window(
     application: &gtk::Application,
-    instance: hyprbreathe_config::RuntimeInstance,
+    instance: vimutti_config::RuntimeInstance,
 ) -> gtk::ApplicationWindow {
     let root = gtk::Box::new(gtk::Orientation::Vertical, 16);
     root.set_margin_top(20);
@@ -239,7 +239,7 @@ fn build_window(
     root.set_margin_end(24);
 
     let heading = gtk::Box::new(gtk::Orientation::Horizontal, 12);
-    let title = gtk::Label::new(Some(instance.name()));
+    let title = gtk::Label::new(Some(instance.display_name()));
     title.set_halign(gtk::Align::Start);
     title.set_hexpand(true);
     title.add_css_class("status-title");
@@ -281,7 +281,7 @@ fn build_window(
 
     let window = gtk::ApplicationWindow::builder()
         .application(application)
-        .title(format!("{} Status", instance.name()))
+        .title(format!("{} Status", instance.display_name()))
         .default_width(460)
         .default_height(340)
         .child(&root)
@@ -490,10 +490,10 @@ mod tests {
     fn gtk_window_updates_and_clears_stale_values() {
         gtk::init().unwrap();
         let app = gtk::Application::builder()
-            .application_id("io.github.hyprbreathe.StatusTest")
+            .application_id("io.github.vimutti.StatusTest")
             .build();
         app.register(None::<&gio::Cancellable>).unwrap();
-        use hyprbreathe_config::RuntimeInstance;
+        use vimutti_config::RuntimeInstance;
         let instance = RuntimeInstance::Development;
         let window = build_window(&app, instance);
         let root = window.child().unwrap();

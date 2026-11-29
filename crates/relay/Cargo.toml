@@ -1,5 +1,5 @@
 [package]
-name = "hyprbreathe-relay"
+name = "vimutti-relay"
 version = "0.2.0"
 edition.workspace = true
 license.workspace = true
@@ -7,7 +7,7 @@ rust-version.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-hyprbreathe-coop = { path = "../coop" }
+vimutti-coop = { path = "../coop" }
 clap.workspace = true
 futures-util.workspace = true
 serde_json.workspace = true
@@ -18,4 +18,4 @@ tracing-subscriber.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-hyprbreathe-core = { path = "../core" }
+vimutti-core = { path = "../core" }

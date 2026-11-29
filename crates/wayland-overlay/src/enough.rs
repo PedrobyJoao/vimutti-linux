@@ -3,8 +3,8 @@ use std::{cell::RefCell, collections::HashMap, ffi::OsStr, rc::Rc, time::Duratio
 use gtk::{gdk, gio, prelude::*};
 use gtk4 as gtk;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
-use hyprbreathe_core::{EnoughOverlaySpec, OverlaySettings, PointerMode};
-use hyprbreathe_platform_linux::LinuxClock;
+use vimutti_core::{EnoughOverlaySpec, OverlaySettings, PointerMode};
+use vimutti_platform_linux::LinuxClock;
 
 use super::{
     configure_input_region, configure_shortcut_inhibition, format_countdown, install_css,
@@ -15,7 +15,7 @@ pub fn run_enough(spec: EnoughOverlaySpec, config: OverlaySettings) -> Result<()
     if std::env::var("XDG_SESSION_TYPE").as_deref() != Ok("wayland") {
         return Err("Enough requires a Wayland session".into());
     }
-    let instance = hyprbreathe_config::RuntimeInstance::current();
+    let instance = vimutti_config::RuntimeInstance::current();
     let application = gtk::Application::builder()
         .application_id(instance.overlay_application_id())
         .flags(gio::ApplicationFlags::NON_UNIQUE)
@@ -100,7 +100,7 @@ impl EnoughSurfaces {
             .decorated(false)
             .deletable(false)
             .build();
-        window.add_css_class("hyprbreathe-overlay");
+        window.add_css_class("vimutti-overlay");
         window.init_layer_shell();
         window.set_namespace(Some(self.namespace));
         window.set_monitor(Some(monitor));
@@ -114,13 +114,13 @@ impl EnoughSurfaces {
             KeyboardMode::Exclusive
         });
         let panel = gtk::Box::new(gtk::Orientation::Vertical, 18);
-        panel.add_css_class("hyprbreathe-panel");
+        panel.add_css_class("vimutti-panel");
         let title = gtk::Label::new(Some(if popup {
             "Time to finish"
         } else {
             "Enough for today"
         }));
-        title.add_css_class("hyprbreathe-title");
+        title.add_css_class("vimutti-title");
         panel.append(&title);
         let label = gtk::Label::new(None);
         label.set_wrap(true);
@@ -130,7 +130,7 @@ impl EnoughSurfaces {
         if popup {
             window.set_margin(Edge::Top, 20);
             window.set_margin(Edge::Right, 20);
-            panel.add_css_class("hyprbreathe-panel-compact");
+            panel.add_css_class("vimutti-panel-compact");
             configure_input_region(&window, None, PointerMode::None);
         } else {
             window.set_anchor(Edge::Bottom, true);
@@ -144,7 +144,7 @@ impl EnoughSurfaces {
                 self.spec.poweroff_countdown,
             ));
             let button = gtk::Button::with_label("Let me close my apps");
-            button.add_css_class("hyprbreathe-action");
+            button.add_css_class("vimutti-action");
             let id = self.spec.session_id.to_string();
             let label = label.clone();
             button.connect_clicked(move |button| {

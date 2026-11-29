@@ -5,8 +5,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use hyprbreathe_scheduler::Snapshot;
 use thiserror::Error;
+use vimutti_scheduler::Snapshot;
 
 #[derive(Debug, Error)]
 pub enum StateStoreError {
@@ -117,8 +117,8 @@ impl StateStore {
 
 #[cfg(test)]
 mod tests {
-    use hyprbreathe_config::defaults;
-    use hyprbreathe_scheduler::Scheduler;
+    use vimutti_config::defaults;
+    use vimutti_scheduler::Scheduler;
 
     use super::*;
 
@@ -127,7 +127,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("state/state.json");
         let store = StateStore::new(&path);
-        let now = hyprbreathe_core::ClockSample {
+        let now = vimutti_core::ClockSample {
             monotonic_ms: 1,
             boottime_ms: 1,
             wall_unix_ms: 1,

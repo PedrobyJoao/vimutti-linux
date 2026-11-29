@@ -3,7 +3,7 @@
   "packages": {
     ".": {
       "release-type": "rust",
-      "package-name": "hyprbreathe",
+      "package-name": "vimutti",
       "changelog-path": "CHANGELOG.md",
       "include-component-in-tag": false,
       "initial-version": "0.2.0",
@@ -13,6 +13,10 @@
         {
           "type": "generic",
           "path": "packaging/arch/PKGBUILD"
+        },
+        {
+          "type": "generic",
+          "path": "packaging/arch/.SRCINFO"
         }
       ]
     }

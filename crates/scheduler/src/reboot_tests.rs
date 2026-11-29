@@ -19,7 +19,7 @@ fn reboot_clock(ms: u64) -> ClockSample {
 }
 
 fn scheduler() -> Scheduler {
-    let mut config = hyprbreathe_config::defaults();
+    let mut config = vimutti_config::defaults();
     config.enough.enabled = true;
     config.enough.limit = DurationMs(1_000);
     config.enough.poweroff_countdown = DurationMs(200);

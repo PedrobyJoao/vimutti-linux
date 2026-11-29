@@ -21,7 +21,7 @@ fn clock(day: u32, ms: u64) -> ClockSample {
 }
 
 fn scheduler(enabled: bool) -> Scheduler {
-    let mut config = hyprbreathe_config::defaults();
+    let mut config = vimutti_config::defaults();
     config.daily_config_lock.enabled = enabled;
     start(config, clock(0, NOON))
 }
@@ -251,7 +251,7 @@ fn backwards_date_does_not_activate_pending_rules() {
 
 #[test]
 fn enough_stays_enforced_until_midnight_and_then_resets() {
-    let mut config = hyprbreathe_config::defaults();
+    let mut config = vimutti_config::defaults();
     config.daily_config_lock.enabled = true;
     config.enough.enabled = true;
     config.enough.limit = DurationMs(1_000);

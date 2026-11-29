@@ -1,5 +1,5 @@
 use super::*;
-use hyprbreathe_core::Weekday;
+use vimutti_core::Weekday;
 
 fn parse(extra: &str) -> Result<AppConfig, toml::de::Error> {
     toml::from_str(&format!("{}\n{extra}", example_toml()))

@@ -3,9 +3,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use hyprbreathe_core::ClockSample;
 use nix::{sys::time::TimeValLike, time::ClockId};
 use thiserror::Error;
+use vimutti_core::ClockSample;
 
 #[derive(Debug, Error)]
 pub enum ClockError {

@@ -1,7 +1,7 @@
 use chrono::{Local, TimeZone};
-use hyprbreathe_core::{BreakSessionId, ClockSample, DurationMs};
-use hyprbreathe_core::{EnoughConfig as Config, EnoughOverlaySpec};
 use serde::{Deserialize, Serialize};
+use vimutti_core::{BreakSessionId, ClockSample, DurationMs};
+use vimutti_core::{EnoughConfig as Config, EnoughOverlaySpec};
 
 use crate::Effect;
 

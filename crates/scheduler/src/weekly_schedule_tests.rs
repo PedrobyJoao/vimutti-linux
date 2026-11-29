@@ -1,6 +1,6 @@
 use chrono::{Local, NaiveDate};
-use hyprbreathe_core::{EnoughOverride, ReminderProfile};
-use hyprbreathe_core::{ScheduleOverride, TimingOverride, Weekday};
+use vimutti_core::{EnoughOverride, ReminderProfile};
+use vimutti_core::{ScheduleOverride, TimingOverride, Weekday};
 
 use super::SchedulerEvent as Event;
 use super::*;
@@ -43,7 +43,7 @@ fn profile(interval: u64, limit: u64) -> ReminderProfile {
 }
 
 fn config(locked: bool) -> Config {
-    let mut config = hyprbreathe_config::defaults();
+    let mut config = vimutti_config::defaults();
     config.daily_config_lock.enabled = locked;
     config.enough.enabled = true;
     config
@@ -125,7 +125,7 @@ fn unassigned_days_return_to_base_not_the_previous_profile() {
     let mut timer = start(config(true), clock(1, DAY_MS - 1));
     let now = clock(2, 0);
     timer.handle_event(Event::Tick, now);
-    let base = hyprbreathe_config::defaults();
+    let base = vimutti_config::defaults();
     assert_eq!(timer.config.schedule, base.schedule);
     assert_eq!(timer.config.enough.limit, base.enough.limit);
     assert_eq!(

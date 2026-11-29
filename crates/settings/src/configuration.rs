@@ -2,8 +2,8 @@ use std::{cell::Cell, rc::Rc};
 
 use gtk::{gio, prelude::*};
 use gtk4 as gtk;
-use hyprbreathe_core::{Command, ConfigurationStatus};
 use serde::Deserialize;
+use vimutti_core::{Command, ConfigurationStatus};
 
 #[derive(Deserialize)]
 struct DaemonStatus {
@@ -80,7 +80,7 @@ fn watch_inner(
         glib::spawn_future_local(async move {
             let result = gio::spawn_blocking(move || {
                 let file = check_file.then(|| {
-                    hyprbreathe_config::load()
+                    vimutti_config::load()
                         .map(|_| ())
                         .map_err(|error| error.to_string())
                 });

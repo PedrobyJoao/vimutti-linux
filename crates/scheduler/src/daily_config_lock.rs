@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
 use chrono::{Datelike, NaiveDate};
-use hyprbreathe_core::{AppConfig as Config, ClockSample as Clock};
-use hyprbreathe_core::{EnoughConfig, ScheduleConfig};
-use hyprbreathe_core::{ReminderProfile, Weekday};
 use serde::{Deserialize, Serialize};
+use vimutti_core::{AppConfig as Config, ClockSample as Clock};
+use vimutti_core::{EnoughConfig, ScheduleConfig};
+use vimutti_core::{ReminderProfile, Weekday};
 
 use crate::enough::local_day;
 
