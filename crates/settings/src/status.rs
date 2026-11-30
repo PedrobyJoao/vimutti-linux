@@ -4,6 +4,7 @@ use gtk::{gio, prelude::*};
 use gtk4 as gtk;
 use serde::Deserialize;
 use vimutti_core::{BreakKind, Command, ReminderCountdowns};
+use vimutti_platform_linux::SELF_EXECUTABLE;
 
 pub fn run() -> Result<(), String> {
     let instance = vimutti_config::RuntimeInstance::current();
@@ -340,10 +341,8 @@ fn load_status() -> Result<Status, String> {
 }
 
 fn open_settings() -> Result<(), String> {
-    let executable = std::env::current_exe();
-    let executable = executable.map_err(|e| e.to_string())?;
     gio::Subprocess::newv(
-        &[executable.as_os_str(), OsStr::new("settings")],
+        &[OsStr::new(SELF_EXECUTABLE), OsStr::new("settings")],
         gio::SubprocessFlags::NONE,
     )
     .map_err(|error| format!("Could not open settings: {error}"))?;

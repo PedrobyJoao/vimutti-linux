@@ -4,7 +4,7 @@ use gtk::{gdk, gio, prelude::*};
 use gtk4 as gtk;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
 use vimutti_core::{EnoughOverlaySpec, OverlaySettings, PointerMode};
-use vimutti_platform_linux::LinuxClock;
+use vimutti_platform_linux::{LinuxClock, SELF_EXECUTABLE};
 
 use super::{
     configure_input_region, configure_shortcut_inhibition, format_countdown, install_css,
@@ -191,20 +191,14 @@ impl EnoughSurfaces {
 }
 
 fn acknowledge(button: &gtk::Button, label: &gtk::Label, id: &str) {
-    let result = std::env::current_exe()
-        .map_err(|e| e.to_string())
-        .and_then(|executable| {
-            gio::Subprocess::newv(
-                &[
-                    executable.as_os_str(),
-                    OsStr::new("acknowledge-enough"),
-                    OsStr::new(id),
-                ],
-                gio::SubprocessFlags::STDOUT_SILENCE | gio::SubprocessFlags::STDERR_SILENCE,
-            )
-            .map_err(|e| e.to_string())
-        });
-    let process = match result {
+    let process = match gio::Subprocess::newv(
+        &[
+            OsStr::new(SELF_EXECUTABLE),
+            OsStr::new("acknowledge-enough"),
+            OsStr::new(id),
+        ],
+        gio::SubprocessFlags::STDOUT_SILENCE | gio::SubprocessFlags::STDERR_SILENCE,
+    ) {
         Ok(process) => process,
         Err(error) => {
             label.set_text(&format!("Acknowledgment failed: {error}"));

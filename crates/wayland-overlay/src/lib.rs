@@ -13,7 +13,7 @@ use vimutti_core::{
     ContentSelector, DisplayMode, KeyboardMode, Layer, OutputInfo, OverlaySettings, OverlaySpec,
     PointerMode,
 };
-use vimutti_platform_linux::HyprlandClient;
+use vimutti_platform_linux::{HyprlandClient, SELF_EXECUTABLE};
 
 mod enough;
 pub use enough::run_enough;
@@ -589,17 +589,14 @@ fn set_panel_input_region(window: &gtk::ApplicationWindow, panel: &gtk::Box) {
 }
 
 fn invoke_cli(command: &str) {
-    match std::env::current_exe().and_then(|executable| {
-        Command::new(executable)
-            .arg(command)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map(|_| ())
-    }) {
-        Ok(()) => {}
-        Err(error) => tracing::warn!(%error, command, "failed to invoke vimutti command"),
+    if let Err(error) = Command::new(SELF_EXECUTABLE)
+        .arg(command)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        tracing::warn!(%error, command, "failed to invoke vimutti command");
     }
 }
 

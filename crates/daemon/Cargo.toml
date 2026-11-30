@@ -11,7 +11,7 @@ vimutti-coop = { path = "../coop" }
 vimutti-config = { path = "../config" }
 vimutti-core = { path = "../core" }
 vimutti-ipc = { path = "../ipc" }
-vimutti-platform-linux = { path = "../platform-linux" }
+vimutti-platform-linux.workspace = true
 vimutti-scheduler = { path = "../scheduler" }
 vimutti-tray = { path = "../tray" }
 futures-util.workspace = true

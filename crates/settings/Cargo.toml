@@ -9,6 +9,7 @@ rust-version.workspace = true
 vimutti-config = { path = "../config" }
 vimutti-core = { path = "../core" }
 vimutti-ipc = { path = "../ipc" }
+vimutti-platform-linux.workspace = true
 glib.workspace = true
 gtk4.workspace = true
 serde.workspace = true

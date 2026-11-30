@@ -22,7 +22,8 @@ use vimutti_core::{
 use vimutti_ipc::{IPC_VERSION, IncomingRequest, Server};
 use vimutti_platform_linux::{
     DesktopState, EventSoundClient, HyprlandClient, LinuxClock, NotificationClient, PowerEvent,
-    StateStore, probe_wayland_globals, spawn_desktop_monitor, spawn_logind_monitor,
+    SELF_EXECUTABLE, StateStore, probe_wayland_globals, spawn_desktop_monitor,
+    spawn_logind_monitor,
 };
 use vimutti_scheduler::{Effect, Scheduler, SchedulerEvent, SchedulerStatus};
 use vimutti_tray::{TrayAction, TrayController, TrayState};
@@ -281,7 +282,7 @@ pub async fn run() -> Result<()> {
                     }
                     TrayAction::OpenSettings => {
                         if let Err(error) = spawn_settings().await {
-                            tracing::warn!(%error, "failed to open settings");
+                            tracing::warn!(error = %format_args!("{error:#}"), "failed to open settings");
                         }
                     }
                 }
@@ -440,8 +441,7 @@ fn installed_data_directory(executable: &Path) -> Option<PathBuf> {
 }
 
 async fn spawn_settings() -> Result<()> {
-    let executable = std::env::current_exe().context("resolve vimutti executable")?;
-    let mut child = TokioCommand::new(executable)
+    let mut child = TokioCommand::new(SELF_EXECUTABLE)
         .arg("settings")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -944,7 +944,7 @@ async fn apply_effects(
         match effect {
             Effect::StartEnoughOverlay(spec) => {
                 if let Err(error) = overlay.start(OverlayRequest::Enough(spec)).await {
-                    tracing::error!(%error, "Enough overlay failed");
+                    tracing::error!(error = %format_args!("{error:#}"), "Enough overlay failed");
                     pending.push_back(Effect::Notify {
                         summary: "Enough overlay unavailable".into(),
                         body: "Retrying; check the user journal.".into(),
@@ -1000,7 +1000,7 @@ async fn apply_effects(
             }
             Effect::StartOverlay(spec) => {
                 if let Err(error) = overlay.start(OverlayRequest::Break(spec)).await {
-                    tracing::error!(%error, "overlay failed to start");
+                    tracing::error!(error = %format_args!("{error:#}"), "overlay failed to start");
                     let _ = notifications
                         .notify(
                             "Break overlay unavailable",
@@ -1079,7 +1079,7 @@ impl OverlaySupervisor {
         if let Some(request) = self.take_due_retry(Instant::now()) {
             let result = self.launch(&request).await;
             if let Err(error) = &result {
-                tracing::warn!(%error, "Enough overlay retry failed");
+                tracing::warn!(error = %format_args!("{error:#}"), "Enough overlay retry failed");
             }
             self.record_launch(request, result.is_ok(), Instant::now());
         }
@@ -1131,10 +1131,9 @@ impl OverlaySupervisor {
 }
 
 fn overlay_command(launch: &OverlayLaunch) -> Result<TokioCommand> {
-    let executable = std::env::current_exe()?;
     let serialized = serde_json::to_string(launch)?;
     let wayland_display = overlay_wayland_display()?;
-    let mut command = TokioCommand::new(executable);
+    let mut command = TokioCommand::new(SELF_EXECUTABLE);
     command
         .arg("overlay")
         .env("VIMUTTI_OVERLAY_SPEC", serialized)
@@ -1231,7 +1230,7 @@ pub fn socket_exists(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::net::UnixListener;
+    use std::os::unix::{fs::MetadataExt, net::UnixListener};
 
     use super::*;
 
@@ -1242,6 +1241,78 @@ mod tests {
             deadline_boot_ms: None,
             error: None,
         })
+    }
+
+    const REPLACED_EXECUTABLE_TEST: &str = "tests::replaced_executable_child";
+    const EXECUTABLE_IDENTITY_TEST: &str = "tests::report_executable_inode";
+    const COPIED_EXECUTABLE_ENV: &str = "VIMUTTI_TEST_COPIED_EXECUTABLE";
+
+    #[test]
+    fn overlay_launcher_uses_running_build_after_executable_is_replaced() {
+        let directory = tempfile::tempdir().unwrap();
+        let executable = directory
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("daemon-tests");
+        fs::copy(std::env::current_exe().unwrap(), &executable).unwrap();
+        let replacement = executable.with_extension("replacement");
+        // Copy a runnable replacement with a different inode, as with a rebuild.
+        fs::copy(&executable, &replacement).unwrap();
+
+        let output = std::process::Command::new(&executable)
+            .args(["--exact", REPLACED_EXECUTABLE_TEST])
+            .env(COPIED_EXECUTABLE_ENV, &executable)
+            .env("WAYLAND_DISPLAY", "unused-test-display")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+        assert!(!replacement.exists(), "the copied test did not run");
+    }
+
+    #[tokio::test]
+    async fn replaced_executable_child() {
+        let Some(executable) = std::env::var_os(COPIED_EXECUTABLE_ENV).map(PathBuf::from) else {
+            return;
+        };
+        assert_eq!(std::env::current_exe().unwrap(), executable);
+        let original_inode = fs::metadata("/proc/self/exe").unwrap().ino();
+        // Replacing the file from inside the copied test needs no timing or IPC.
+        fs::rename(executable.with_extension("replacement"), &executable).unwrap();
+        assert_ne!(fs::metadata(&executable).unwrap().ino(), original_inode);
+
+        let mut command = overlay_command(&OverlayLaunch {
+            request: enough_request(),
+            settings: OverlaySettings::from(&vimutti_config::defaults()),
+        })
+        .unwrap();
+        // Run the production command on the test executable; `overlay` is just a test filter.
+        let output = command
+            .args(["--exact", EXECUTABLE_IDENTITY_TEST, "--nocapture"])
+            .stdout(Stdio::piped())
+            .output()
+            .await
+            .unwrap_or_else(|error| panic!("failed to execute {command:?}: {error}"));
+        assert!(output.status.success(), "identity test failed: {output:?}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let expected = format!("executable inode: {original_inode}");
+        assert!(
+            stdout.lines().any(|line| line.ends_with(&expected)),
+            "expected {expected}, got:\n{stdout}"
+        );
+    }
+
+    #[test]
+    fn report_executable_inode() {
+        if std::env::var_os(COPIED_EXECUTABLE_ENV).is_some() {
+            let inode = fs::metadata("/proc/self/exe").unwrap().ino();
+            println!("executable inode: {inode}");
+        }
     }
 
     fn test_command(_: &OverlayLaunch) -> Result<TokioCommand> {
