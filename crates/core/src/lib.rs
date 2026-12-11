@@ -111,14 +111,6 @@ pub struct ReminderCountdowns {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum StrictMode {
-    Off,
-    Delay,
-    Entire,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
 pub enum DisplayMode {
     All,
     Focused,
@@ -235,14 +227,6 @@ pub struct PostponeConfig {
     pub long: PostponeRule,
     #[serde(default = "default_rest_postpone")]
     pub rest: PostponeRule,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StrictConfig {
-    pub mode: StrictMode,
-    pub allow_postpone_during_lockout: bool,
-    #[serde(default)]
-    pub inhibit_shortcuts: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -368,7 +352,6 @@ pub struct AppConfig {
     pub completion: CompletionConfig,
     pub notifications: NotificationsConfig,
     pub postpone: PostponeConfig,
-    pub strict: StrictConfig,
     pub display: DisplayConfig,
     pub content: ContentConfig,
     pub recovery: RecoveryConfig,
@@ -578,11 +561,9 @@ pub struct OverlaySpec {
     pub session_id: BreakSessionId,
     pub kind: BreakKind,
     pub duration: DurationMs,
-    pub strict_remaining: DurationMs,
+    pub postpone_remaining: DurationMs,
     pub can_postpone: bool,
     pub manual_resume: bool,
-    #[serde(default)]
-    pub allow_postpone_during_lockout: bool,
     #[serde(default)]
     pub inhibit_shortcuts: bool,
     pub message: Option<String>,

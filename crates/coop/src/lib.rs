@@ -5,7 +5,7 @@ use thiserror::Error;
 use uuid::Uuid;
 use vimutti_core::{BreakKind, BreakSessionId, Command, DueBreakId};
 
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -80,8 +80,6 @@ pub struct CoopPolicy {
     pub mini_notification_lead_ms: u64,
     pub long_notification_lead_ms: u64,
     pub rest_notification_lead_ms: u64,
-    pub allow_postpone_during_lockout: bool,
-    pub inhibit_shortcuts: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,8 +96,6 @@ pub struct ScheduledBreak {
     pub kind: BreakKind,
     pub starts_unix_ms: u64,
     pub duration_ms: u64,
-    pub strict_duration_ms: u64,
-    pub strict_entire: bool,
     pub manual_resume: bool,
     pub can_postpone: bool,
 }
@@ -111,8 +107,6 @@ pub struct SharedBreak {
     pub kind: BreakKind,
     pub started_unix_ms: u64,
     pub ends_unix_ms: u64,
-    pub strict_until_unix_ms: u64,
-    pub strict_entire: bool,
     pub manual_resume: bool,
     pub completion_sound_emitted: bool,
     pub can_postpone: bool,

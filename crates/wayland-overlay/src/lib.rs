@@ -105,7 +105,7 @@ struct OverlayManager {
     spec: OverlaySpec,
     config: OverlaySettings,
     deadline: Instant,
-    strict_deadline: Instant,
+    postpone_deadline: Instant,
     resume_phase: Rc<Cell<ResumePhase>>,
     surfaces: HashMap<String, SurfaceWidgets>,
 }
@@ -127,7 +127,7 @@ impl OverlayManager {
             application,
             instance,
             deadline: now + spec.duration.as_duration(),
-            strict_deadline: now + spec.strict_remaining.as_duration(),
+            postpone_deadline: now + spec.postpone_remaining.as_duration(),
             spec,
             config,
             resume_phase: Rc::new(Cell::new(resume_phase)),
@@ -231,9 +231,9 @@ impl OverlayManager {
             (None, None, None, None)
         };
 
-        let strict_complete = self.spec.strict_remaining.as_duration().is_zero();
+        let postpone_unlocked = Instant::now() >= self.postpone_deadline;
         if let Some(button) = &postpone {
-            button.set_sensitive(strict_complete || self.spec.allow_postpone_during_lockout);
+            button.set_sensitive(postpone_unlocked);
         }
         configure_input_region(&window, panel.as_ref(), self.config.display.pointer_mode);
         window.present();
@@ -258,7 +258,7 @@ impl OverlayManager {
         let now = Instant::now();
         let remaining = self.deadline.saturating_duration_since(now);
         let text = format_countdown(remaining);
-        let strict_complete = now >= self.strict_deadline;
+        let postpone_unlocked = now >= self.postpone_deadline;
         let enter_manual_resume = remaining.is_zero()
             && self.spec.manual_resume
             && self.resume_phase.get() == ResumePhase::Counting;
@@ -270,7 +270,7 @@ impl OverlayManager {
                 label.set_text(&text);
             }
             if let Some(button) = &surface.postpone {
-                button.set_sensitive(strict_complete || self.spec.allow_postpone_during_lockout);
+                button.set_sensitive(postpone_unlocked);
             }
             if enter_manual_resume {
                 surface.enter_manual_resume(self.resume_phase.clone());

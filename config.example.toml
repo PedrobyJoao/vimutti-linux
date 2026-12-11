@@ -49,11 +49,6 @@ duration = "5m"
 enabled = true
 duration = "10m"
 
-[strict]
-mode = "delay" # off | delay | entire
-allow_postpone_during_lockout = false
-inhibit_shortcuts = true
-
 [display]
 mode = "dim-all-content-one" # all | focused | cursor | primary | configured | dim-all-content-one
 content_selector = "focused" # focused | cursor | primary | configured
@@ -218,4 +213,3 @@ messages = [
   "Close your eyes and imagine yourself in a peaceful and calming place, such as a beach or a forest, focusing on the sights, sounds, and sensations of that environment.",
   "Try the 5-4-3-2-1 Grounding Technique: Identify 5 things you can see, 4 things you can touch, 3 things you can hear, 2 things you can smell, and 1 thing you can taste.",
 ]
-

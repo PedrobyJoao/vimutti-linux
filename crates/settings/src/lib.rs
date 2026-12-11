@@ -11,7 +11,6 @@ use gtk4 as gtk;
 use serde::Deserialize;
 use vimutti_core::{
     AppConfig, Command, CompletionSound, ContentSelector, DisplayMode, DurationMs, PointerMode,
-    StrictMode,
 };
 
 mod configuration;
@@ -72,9 +71,6 @@ struct SettingsWidgets {
     mini_postpone: PostponeWidgets,
     long_postpone: PostponeWidgets,
     rest_postpone: PostponeWidgets,
-    strict_mode: gtk::DropDown,
-    allow_postpone_during_lockout: gtk::Switch,
-    inhibit_shortcuts: gtk::Switch,
     manual_resume: gtk::Switch,
     completion_sound: gtk::DropDown,
     display_mode: gtk::DropDown,
@@ -172,10 +168,6 @@ impl SettingsWidgets {
             "Rest postpone duration",
         )?;
 
-        config.strict.mode = strict_mode_from_index(self.strict_mode.selected());
-        config.strict.allow_postpone_during_lockout =
-            self.allow_postpone_during_lockout.is_active();
-        config.strict.inhibit_shortcuts = self.inhibit_shortcuts.is_active();
         config.completion.manual_resume = self.manual_resume.is_active();
         config.completion.sound = completion_sound_from_index(self.completion_sound.selected());
 
@@ -217,12 +209,9 @@ fn build_window(
         rest_notification_lead: schedule_widgets.9,
         mini_postpone: action_widgets.0,
         long_postpone: action_widgets.1,
-        rest_postpone: action_widgets.7,
-        strict_mode: action_widgets.2,
-        allow_postpone_during_lockout: action_widgets.3,
-        inhibit_shortcuts: action_widgets.4,
-        manual_resume: action_widgets.5,
-        completion_sound: action_widgets.6,
+        rest_postpone: action_widgets.4,
+        manual_resume: action_widgets.2,
+        completion_sound: action_widgets.3,
         display_mode: desktop_widgets.0,
         content_selector: desktop_widgets.1,
         pointer_mode: desktop_widgets.2,
@@ -550,9 +539,6 @@ fn schedule_page(config: &AppConfig) -> (gtk::ScrolledWindow, SchedulePageWidget
 type ActionPageWidgets = (
     PostponeWidgets,
     PostponeWidgets,
-    gtk::DropDown,
-    gtk::Switch,
-    gtk::Switch,
     gtk::Switch,
     gtk::DropDown,
     PostponeWidgets,
@@ -577,38 +563,6 @@ fn actions_page(config: &AppConfig) -> (gtk::ScrolledWindow, ActionPageWidgets) 
         "Rest-break actions",
         "Controls available while a rest break is active.",
         &rest_postpone_rows,
-    );
-
-    let strict_mode = gtk::DropDown::from_strings(&["Off", "Shortcuts only", "Entire break"]);
-    strict_mode.set_selected(strict_mode_index(config.strict.mode));
-    let allow_postpone_during_lockout = gtk::Switch::builder()
-        .active(config.strict.allow_postpone_during_lockout)
-        .valign(gtk::Align::Center)
-        .build();
-    let inhibit_shortcuts = gtk::Switch::builder()
-        .active(config.strict.inhibit_shortcuts)
-        .valign(gtk::Align::Center)
-        .build();
-    let strict_group = settings_group(
-        "Strict mode",
-        "Control when a visible break may be dismissed.",
-        &[
-            settings_row(
-                "Mode",
-                "Allow actions immediately or lock them for the break.",
-                &strict_mode,
-            ),
-            settings_row(
-                "Postpone during lockout",
-                "Allow postponement before strict mode unlocks other controls.",
-                &allow_postpone_during_lockout,
-            ),
-            settings_row(
-                "Block desktop shortcuts",
-                "Temporarily inhibit compositor bindings during strict breaks.",
-                &inhibit_shortcuts,
-            ),
-        ],
     );
 
     let manual_resume = gtk::Switch::builder()
@@ -636,19 +590,10 @@ fn actions_page(config: &AppConfig) -> (gtk::ScrolledWindow, ActionPageWidgets) 
     );
 
     (
-        settings_page(&[
-            mini_group,
-            long_group,
-            rest_group,
-            completion_group,
-            strict_group,
-        ]),
+        settings_page(&[mini_group, long_group, rest_group, completion_group]),
         (
             mini_postpone,
             long_postpone,
-            strict_mode,
-            allow_postpone_during_lockout,
-            inhibit_shortcuts,
             manual_resume,
             completion_sound,
             rest_postpone,
@@ -1351,22 +1296,6 @@ fn set_status(label: &gtk::Label, message: &str, error: bool) {
     }
 }
 
-fn strict_mode_index(value: StrictMode) -> u32 {
-    match value {
-        StrictMode::Off => 0,
-        StrictMode::Delay => 1,
-        StrictMode::Entire => 2,
-    }
-}
-
-fn strict_mode_from_index(value: u32) -> StrictMode {
-    match value {
-        0 => StrictMode::Off,
-        2 => StrictMode::Entire,
-        _ => StrictMode::Delay,
-    }
-}
-
 fn completion_sound_index(value: CompletionSound) -> u32 {
     match value {
         CompletionSound::WarmRise => 0,
@@ -1563,9 +1492,6 @@ mod tests {
             DisplayMode::DimAllContentOne,
         ] {
             assert_eq!(display_mode_from_index(display_mode_index(value)), value);
-        }
-        for value in [StrictMode::Off, StrictMode::Delay, StrictMode::Entire] {
-            assert_eq!(strict_mode_from_index(strict_mode_index(value)), value);
         }
         for value in [
             CompletionSound::WarmRise,

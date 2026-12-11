@@ -4,7 +4,7 @@ use vimutti_coop::{CoopPhase, CoopPolicy, CoopSnapshot, ScheduledBreak, SharedBr
 use vimutti_core::ReminderCountdowns;
 use vimutti_core::{
     AppConfig, BreakKind, BreakSessionId, ClockSample, Command, DueBreakId, DurationMs,
-    MissedBreakPolicy, OverlaySpec, StrictMode,
+    MissedBreakPolicy, OverlaySpec,
 };
 
 mod enough;
@@ -86,8 +86,6 @@ pub struct PendingBreak {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MirroredBreakPolicy {
     pub duration_ms: u64,
-    pub strict_duration_ms: u64,
-    pub strict_entire: bool,
     pub manual_resume: bool,
     pub can_postpone: bool,
 }
@@ -109,7 +107,6 @@ pub struct ActiveBreak {
     pub session_id: BreakSessionId,
     pub started_boot_ms: u64,
     pub ends_boot_ms: u64,
-    pub strict_until_boot_ms: u64,
     #[serde(default)]
     pub manual_resume: bool,
     #[serde(default)]
@@ -240,8 +237,8 @@ pub enum SchedulerError {
     NoActiveBreak,
     #[error("a break is already active")]
     BreakAlreadyActive,
-    #[error("strict mode does not allow dismissal yet")]
-    StrictMode,
+    #[error("postponement unlocks five seconds after the break starts")]
+    PostponeLocked,
     #[error("the postpone limit has been reached")]
     PostponeLimit,
     #[error("postponement is disabled for this break")]
@@ -693,12 +690,7 @@ impl Scheduler {
                 .unwrap_or(0),
             can_postpone: !paused
                 && !awaiting_resume
-                && active.is_some_and(|active| {
-                    active.due.mirrored.as_ref().map_or_else(
-                        || self.postpone_allowed(active, now),
-                        |policy| policy.can_postpone,
-                    )
-                }),
+                && active.is_some_and(|active| self.postpone_allowed(active, now)),
             screen_time: context.map_or(ScreenTime::default(), |c| c.screen_time),
             idle: self.screen_state.idle(),
             enough: self.enough.clone(),
@@ -802,17 +794,12 @@ impl Scheduler {
         Some(result)
     }
 
-    /// Whether the active coordination policy asks this desktop to inhibit
-    /// compositor shortcuts. The guest keeps its local integration mechanism,
-    /// while the host decides whether inhibition is required.
+    /// Request shortcut inhibition for breaks on every desktop.
     pub fn shortcut_inhibition_enabled(&self) -> bool {
         if let Some(session) = &self.enough.session {
             return session.deadline_boot_ms.is_none();
         }
-        self.coop_policy.as_ref().map_or(
-            self.config.strict.mode != StrictMode::Off && self.config.strict.inhibit_shortcuts,
-            |policy| policy.inhibit_shortcuts,
-        )
+        true
     }
 
     pub fn coop_snapshot(
@@ -845,8 +832,6 @@ impl Scheduler {
                     kind: active.due.kind,
                     started_unix_ms: wall_deadline_from_boot(active.started_boot_ms, now),
                     ends_unix_ms: wall_deadline_from_boot(active.ends_boot_ms, now),
-                    strict_until_unix_ms: wall_deadline_from_boot(active.strict_until_boot_ms, now),
-                    strict_entire: self.config.strict.mode == StrictMode::Entire,
                     manual_resume: active.manual_resume,
                     completion_sound_emitted: active.completion_sound_emitted,
                     can_postpone: self.postpone_available(active),
@@ -864,8 +849,6 @@ impl Scheduler {
                     kind: due.kind,
                     starts_unix_ms: wall_deadline_from_mono(context.next_due_mono_ms, now),
                     duration_ms,
-                    strict_duration_ms: self.strict_duration(duration_ms),
-                    strict_entire: self.config.strict.mode == StrictMode::Entire,
                     manual_resume: self.config.completion.manual_resume,
                     can_postpone: self.postpone_available_for(due.kind, due.postpone_count),
                 },
@@ -893,9 +876,6 @@ impl Scheduler {
                     mini_notification_lead_ms: self.config.notifications.mini_lead.as_millis(),
                     long_notification_lead_ms: self.config.notifications.long_lead.as_millis(),
                     rest_notification_lead_ms: self.config.notifications.rest_lead.as_millis(),
-                    allow_postpone_during_lockout: self.config.strict.allow_postpone_during_lockout,
-                    inhibit_shortcuts: self.config.strict.mode != StrictMode::Off
-                        && self.config.strict.inhibit_shortcuts,
                 }),
             },
             prepared_pending,
@@ -915,7 +895,14 @@ impl Scheduler {
         }
         self.coop_policy = snapshot.policy.clone();
         self.screen_state = ScreenState::default();
-        let old_visible = visible_active(&self.state).map(|active| active.session_id);
+        let overlay_timing = |active: &ActiveBreak| {
+            (
+                active.session_id,
+                active.started_boot_ms,
+                active.ends_boot_ms,
+            )
+        };
+        let old_visible = visible_active(&self.state).map(overlay_timing);
         let context = |pending: Option<PendingBreak>, next_due_mono_ms: u64| ScheduleContext {
             screen_time: ScreenTime::default(),
             next_due_mono_ms,
@@ -928,8 +915,6 @@ impl Scheduler {
             CoopPhase::Working { next } => {
                 let policy = MirroredBreakPolicy {
                     duration_ms: next.duration_ms,
-                    strict_duration_ms: next.strict_duration_ms,
-                    strict_entire: next.strict_entire,
                     manual_resume: next.manual_resume,
                     can_postpone: next.can_postpone,
                 };
@@ -949,10 +934,6 @@ impl Scheduler {
                         started_boot_ms: boot_deadline_from_wall(next.starts_unix_ms, now),
                         ends_boot_ms: boot_deadline_from_wall(
                             next.starts_unix_ms.saturating_add(next.duration_ms),
-                            now,
-                        ),
-                        strict_until_boot_ms: boot_deadline_from_wall(
-                            next.starts_unix_ms.saturating_add(next.strict_duration_ms),
                             now,
                         ),
                         manual_resume: next.manual_resume,
@@ -975,12 +956,7 @@ impl Scheduler {
             }
             CoopPhase::Break { active } => {
                 let ends_boot_ms = boot_deadline_from_wall(active.ends_unix_ms, now);
-                let strict_until_boot_ms =
-                    boot_deadline_from_wall(active.strict_until_unix_ms, now);
                 let duration_ms = active.ends_unix_ms.saturating_sub(active.started_unix_ms);
-                let strict_duration_ms = active
-                    .strict_until_unix_ms
-                    .saturating_sub(active.started_unix_ms);
                 let active = ActiveBreak {
                     context: context(None, now.monotonic_ms),
                     due: PendingBreak {
@@ -991,8 +967,6 @@ impl Scheduler {
                         not_before_mono_ms: 0,
                         mirrored: Some(MirroredBreakPolicy {
                             duration_ms,
-                            strict_duration_ms,
-                            strict_entire: active.strict_entire,
                             manual_resume: active.manual_resume,
                             can_postpone: active.can_postpone,
                         }),
@@ -1000,7 +974,6 @@ impl Scheduler {
                     session_id: active.session_id,
                     started_boot_ms: boot_deadline_from_wall(active.started_unix_ms, now),
                     ends_boot_ms,
-                    strict_until_boot_ms,
                     manual_resume: active.manual_resume,
                     completion_sound_emitted: active.completion_sound_emitted,
                     resume_requested: false,
@@ -1026,8 +999,19 @@ impl Scheduler {
         self.last_clock = now;
 
         let new_visible = visible_active(&self.state);
-        if old_visible != new_visible.map(|active| active.session_id) {
-            if let Some(session_id) = old_visible {
+        let timing_unchanged = match (old_visible, new_visible.map(overlay_timing)) {
+            (Some((old_id, old_start, old_end)), Some((new_id, new_start, new_end))) => {
+                // Wall and boot clocks are sampled and truncated separately.
+                // Consecutive translations can differ by up to two milliseconds.
+                old_id == new_id
+                    && old_start.abs_diff(new_start) <= 2
+                    && old_end.abs_diff(new_end) <= 2
+            }
+            (None, None) => true,
+            _ => false,
+        };
+        if !timing_unchanged {
+            if let Some((session_id, _, _)) = old_visible {
                 effects.push(Effect::StopOverlay { session_id });
             }
             if let Some(active) = new_visible
@@ -1253,12 +1237,6 @@ impl Scheduler {
             .as_ref()
             .map_or_else(|| self.break_duration(kind), |policy| policy.duration_ms);
         let ends_boot_ms = now.boottime_ms.saturating_add(duration);
-        let strict_until_boot_ms =
-            now.boottime_ms
-                .saturating_add(due.mirrored.as_ref().map_or_else(
-                    || self.strict_duration(duration),
-                    |policy| policy.strict_duration_ms,
-                ));
         let manual_resume = due
             .mirrored
             .as_ref()
@@ -1272,7 +1250,6 @@ impl Scheduler {
             session_id,
             started_boot_ms: now.boottime_ms,
             ends_boot_ms,
-            strict_until_boot_ms,
             manual_resume,
             completion_sound_emitted: false,
             resume_requested: false,
@@ -1364,12 +1341,11 @@ impl Scheduler {
         if !rule.enabled {
             return Err(SchedulerError::PostponeDisabled);
         }
-        if self.dismissal_locked(&active, now) && !self.config.strict.allow_postpone_during_lockout
-        {
-            return Err(SchedulerError::StrictMode);
-        }
         if active.due.postpone_count >= MAX_POSTPONEMENTS {
             return Err(SchedulerError::PostponeLimit);
+        }
+        if self.postpone_locked(&active, now) {
+            return Err(SchedulerError::PostponeLocked);
         }
         active.due.postpone_count = active.due.postpone_count.saturating_add(1);
         active.due.not_before_mono_ms = now.monotonic_ms.saturating_add(rule.duration.as_millis());
@@ -1445,13 +1421,6 @@ impl Scheduler {
         }
     }
 
-    fn strict_duration(&self, break_duration: u64) -> u64 {
-        match self.config.strict.mode {
-            StrictMode::Off | StrictMode::Delay => 0,
-            StrictMode::Entire => break_duration,
-        }
-    }
-
     fn overlay_spec(&self, active: &ActiveBreak, now: ClockSample) -> OverlaySpec {
         let message =
             if self.config.content.show_message && !self.config.content.messages.is_empty() {
@@ -1467,31 +1436,17 @@ impl Scheduler {
             session_id: active.session_id,
             kind: active.due.kind,
             duration: DurationMs::from_millis(active.ends_boot_ms.saturating_sub(now.boottime_ms)),
-            strict_remaining: DurationMs::from_millis(
-                if active
-                    .due
-                    .mirrored
-                    .as_ref()
-                    .map_or(self.config.strict.mode == StrictMode::Entire, |policy| {
-                        policy.strict_entire
-                    })
-                {
-                    active.strict_until_boot_ms.saturating_sub(now.boottime_ms)
-                } else {
-                    0
-                },
+            postpone_remaining: DurationMs::from_millis(
+                active
+                    .started_boot_ms
+                    .saturating_add(5_000)
+                    .saturating_sub(now.boottime_ms),
             ),
             can_postpone: active.due.mirrored.as_ref().map_or_else(
                 || self.postpone_available(active),
                 |policy| policy.can_postpone,
             ),
             manual_resume: active.manual_resume,
-            allow_postpone_during_lockout: self
-                .coop_policy
-                .as_ref()
-                .map_or(self.config.strict.allow_postpone_during_lockout, |policy| {
-                    policy.allow_postpone_during_lockout
-                }),
             inhibit_shortcuts: self.shortcut_inhibition_enabled(),
             message,
             socket_path: self.socket_path.clone(),
@@ -1499,23 +1454,16 @@ impl Scheduler {
     }
 
     fn postpone_allowed(&self, active: &ActiveBreak, now: ClockSample) -> bool {
-        self.postpone_available(active)
-            && (!self.dismissal_locked(active, now)
-                || self.config.strict.allow_postpone_during_lockout)
+        !self.postpone_locked(active, now)
+            && active.due.mirrored.as_ref().map_or_else(
+                || self.postpone_available(active),
+                |policy| policy.can_postpone,
+            )
     }
 
-    /// Whether strict mode currently blocks postponing the break.
-    /// Only `StrictMode::Entire` locks postponement for the whole
-    /// break. Delay mode leaves postponement immediately available.
-    fn dismissal_locked(&self, active: &ActiveBreak, now: ClockSample) -> bool {
-        active
-            .due
-            .mirrored
-            .as_ref()
-            .map_or(self.config.strict.mode == StrictMode::Entire, |policy| {
-                policy.strict_entire
-            })
-            && now.boottime_ms < active.strict_until_boot_ms
+    /// Postponement unlocks five seconds after the break starts.
+    fn postpone_locked(&self, active: &ActiveBreak, now: ClockSample) -> bool {
+        now.boottime_ms < active.started_boot_ms.saturating_add(5_000)
     }
 
     fn postpone_available(&self, active: &ActiveBreak) -> bool {
@@ -1736,7 +1684,6 @@ fn shift_active(active: &mut ActiveBreak, mono_delta: u64, boot_delta: u64) {
     shift_context(&mut active.context, mono_delta);
     active.started_boot_ms = active.started_boot_ms.saturating_add(boot_delta);
     active.ends_boot_ms = active.ends_boot_ms.saturating_add(boot_delta);
-    active.strict_until_boot_ms = active.strict_until_boot_ms.saturating_add(boot_delta);
 }
 
 fn state_name(state: &SchedulerState) -> &'static str {
@@ -1820,22 +1767,23 @@ mod tests {
     #[test]
     fn status_countdowns_follow_break_reset_and_postponement() {
         let mut scheduler = test_scheduler();
+        scheduler.config.schedule.mini.duration = DurationMs(5_100);
         scheduler.config.postpone.mini.enabled = true;
         scheduler.config.postpone.mini.duration = DurationMs(2_500);
         scheduler.handle_event(SchedulerEvent::Tick, clock(1_000));
         assert!(scheduler.status(clock(1_000)).reminders.is_none());
         scheduler
-            .handle_command(&Command::Postpone, clock(1_020))
+            .handle_command(&Command::Postpone, clock(6_020))
             .unwrap();
-        let status = scheduler.status(clock(1_020));
+        let status = scheduler.status(clock(6_020));
         let reminders = status.reminders.unwrap();
         assert_eq!(reminders.next_kind, BreakKind::Mini);
         assert_eq!(reminders.mini_ms, Some(2_500));
         assert_eq!(reminders.long_ms, Some(2_500));
-        scheduler.handle_event(SchedulerEvent::Tick, clock(3_520));
-        assert!(scheduler.status(clock(3_520)).reminders.is_none());
-        scheduler.handle_event(SchedulerEvent::Tick, clock(3_820));
-        let status = scheduler.status(clock(3_820));
+        scheduler.handle_event(SchedulerEvent::Tick, clock(8_520));
+        assert!(scheduler.status(clock(8_520)).reminders.is_none());
+        scheduler.handle_event(SchedulerEvent::Tick, clock(8_820));
+        let status = scheduler.status(clock(8_820));
         let reminders = status.reminders.unwrap();
         assert_eq!(reminders.mini_ms, Some(1_000));
         assert_eq!(reminders.long_ms, Some(3_000));
@@ -2127,15 +2075,16 @@ mod tests {
     #[test]
     fn postponing_a_break_does_not_play_the_completion_sound() {
         let mut scheduler = test_scheduler();
+        scheduler.config.schedule.mini.duration = DurationMs(5_100);
         scheduler.handle_command(&Command::Mini, clock(0)).unwrap();
 
         let effects = scheduler
-            .handle_command(&Command::Postpone, clock(20))
+            .handle_command(&Command::Postpone, clock(5_020))
             .unwrap();
         assert!(matches!(effects.as_slice(), [Effect::StopOverlay { .. }]));
         assert!(
             scheduler
-                .handle_event(SchedulerEvent::Tick, clock(100))
+                .handle_event(SchedulerEvent::Tick, clock(5_100))
                 .is_empty()
         );
     }
@@ -2143,12 +2092,13 @@ mod tests {
     #[test]
     fn postponing_preserves_accumulated_screen_time() {
         let mut scheduler = test_scheduler();
+        scheduler.config.schedule.mini.duration = DurationMs(5_100);
         scheduler.handle_event(SchedulerEvent::Tick, clock(1_000));
         scheduler
-            .handle_command(&Command::Postpone, clock(1_020))
+            .handle_command(&Command::Postpone, clock(6_020))
             .unwrap();
         assert_eq!(
-            scheduler.status(clock(1_020)).screen_time,
+            scheduler.status(clock(6_020)).screen_time,
             ScreenTime {
                 mini_ms: 1_000,
                 long_ms: 1_000,
@@ -2160,32 +2110,34 @@ mod tests {
     #[test]
     fn postponed_break_still_requires_its_screen_time() {
         let mut scheduler = test_scheduler();
+        scheduler.config.schedule.mini.duration = DurationMs(5_100);
         scheduler.config.postpone.mini.duration = DurationMs(200);
         scheduler.handle_event(SchedulerEvent::Tick, clock(1_000));
         scheduler
-            .handle_command(&Command::Postpone, clock(1_020))
+            .handle_command(&Command::Postpone, clock(6_020))
             .unwrap();
-        scheduler.handle_event(SchedulerEvent::DisplaysOff(true), clock(1_020));
-        scheduler.handle_event(SchedulerEvent::DisplaysOff(false), clock(3_020));
-        scheduler.handle_event(SchedulerEvent::Tick, clock(3_220));
-        assert!(scheduler.status(clock(3_220)).active_session.is_none());
-        assert_eq!(scheduler.status(clock(3_220)).remaining_ms, Some(800),);
+        scheduler.handle_event(SchedulerEvent::DisplaysOff(true), clock(6_020));
+        scheduler.handle_event(SchedulerEvent::DisplaysOff(false), clock(8_020));
+        scheduler.handle_event(SchedulerEvent::Tick, clock(8_220));
+        assert!(scheduler.status(clock(8_220)).active_session.is_none());
+        assert_eq!(scheduler.status(clock(8_220)).remaining_ms, Some(800),);
     }
 
     #[test]
     fn larger_due_tier_supersedes_a_postponed_mini() {
         let mut scheduler = test_scheduler();
+        scheduler.config.schedule.mini.duration = DurationMs(5_100);
         scheduler.config.postpone.mini.duration = DurationMs(2_500);
         scheduler.handle_event(SchedulerEvent::Tick, clock(1_000));
         scheduler
-            .handle_command(&Command::Postpone, clock(1_020))
+            .handle_command(&Command::Postpone, clock(6_020))
             .unwrap();
-        scheduler.handle_event(SchedulerEvent::Tick, clock(3_520));
+        scheduler.handle_event(SchedulerEvent::Tick, clock(8_520));
         assert_eq!(
-            scheduler.status(clock(3_520)).break_kind,
+            scheduler.status(clock(8_520)).break_kind,
             Some(BreakKind::Long),
         );
-        assert_eq!(scheduler.status(clock(3_520)).postpone_count, 1,);
+        assert_eq!(scheduler.status(clock(8_520)).postpone_count, 1,);
     }
 
     #[test]
@@ -2254,17 +2206,11 @@ mod tests {
         host.config.completion.manual_resume = true;
         host.config.notifications.enabled = true;
         host.config.notifications.mini_lead = DurationMs::from_millis(400);
-        host.config.strict.mode = StrictMode::Entire;
-        host.config.strict.allow_postpone_during_lockout = true;
-        host.config.strict.inhibit_shortcuts = true;
 
         let mut guest = test_scheduler();
         guest.config.completion.manual_resume = false;
         guest.config.notifications.enabled = false;
         guest.config.notifications.mini_lead = DurationMs::from_millis(10);
-        guest.config.strict.mode = StrictMode::Off;
-        guest.config.strict.allow_postpone_during_lockout = false;
-        guest.config.strict.inhibit_shortcuts = false;
 
         let (mut snapshot, _) = host.coop_snapshot(uuid::Uuid::nil(), 1, clock(0));
         guest.adopt_coop_snapshot(&snapshot, clock(0));
@@ -2285,7 +2231,6 @@ mod tests {
             panic!("expected the mirrored break overlay");
         };
         assert!(spec.manual_resume);
-        assert!(spec.allow_postpone_during_lockout);
         assert!(spec.inhibit_shortcuts);
         assert!(guest.status(clock(1_100)).awaiting_resume);
     }
@@ -2397,45 +2342,152 @@ mod tests {
     }
 
     #[test]
-    fn delay_mode_allows_immediate_postpone() {
+    fn postponement_unlocks_exactly_five_seconds_after_start() {
         let mut scheduler = test_scheduler();
+        scheduler.config.schedule.mini.duration = DurationMs(10_000);
         let effects = scheduler.handle_command(&Command::Mini, clock(0)).unwrap();
         let Effect::StartOverlay(spec) = &effects[0] else {
             panic!("expected an overlay");
         };
         assert!(spec.can_postpone);
-        // Delay mode enables postponement from the first frame.
-        assert_eq!(spec.strict_remaining, DurationMs::from_millis(0));
-        assert!(scheduler.status(clock(1)).can_postpone);
+        assert_eq!(spec.postpone_remaining, DurationMs::from_millis(5_000));
+        assert!(spec.inhibit_shortcuts);
+        assert!(!scheduler.status(clock(4_999)).can_postpone);
+        assert_eq!(
+            scheduler.handle_command(&Command::Postpone, clock(4_999)),
+            Err(SchedulerError::PostponeLocked)
+        );
+        assert!(scheduler.status(clock(5_000)).can_postpone);
         assert!(
             scheduler
-                .handle_command(&Command::Postpone, clock(1))
+                .handle_command(&Command::Postpone, clock(5_000))
                 .is_ok()
         );
     }
 
     #[test]
-    fn entire_strict_mode_locks_postpone_for_the_whole_break() {
-        let mut scheduler = test_scheduler();
-        scheduler.config.strict.mode = StrictMode::Entire;
-        let effects = scheduler.handle_command(&Command::Long, clock(0)).unwrap();
-        let Effect::StartOverlay(spec) = &effects[0] else {
-            panic!("expected an overlay");
+    fn coop_guests_unlock_postponement_at_the_hosts_five_second_boundary() {
+        let mut host = test_scheduler();
+        host.config.schedule.mini.duration = DurationMs(10_000);
+        host.handle_command(&Command::Mini, clock(1_000)).unwrap();
+        let (snapshot, _) = host.coop_snapshot(uuid::Uuid::nil(), 1, clock(3_000));
+        let mut guest = test_scheduler();
+        let effects = guest.adopt_coop_snapshot(&snapshot, clock(3_000));
+        let [Effect::StartOverlay(spec)] = effects.as_slice() else {
+            panic!("expected the mirrored overlay");
         };
-        // Entire mode keeps the controls locked for the whole break.
-        assert_eq!(spec.strict_remaining, spec.duration);
-        assert!(!scheduler.status(clock(10)).can_postpone);
+        assert_eq!(spec.postpone_remaining, DurationMs(3_000));
+        assert!(spec.inhibit_shortcuts);
+        assert!(!guest.status(clock(5_999)).can_postpone);
+        assert!(guest.status(clock(6_000)).can_postpone);
         assert_eq!(
-            scheduler.handle_command(&Command::Postpone, clock(10)),
-            Err(SchedulerError::StrictMode)
+            host.handle_command(&Command::Postpone, clock(5_999)),
+            Err(SchedulerError::PostponeLocked)
         );
-
-        // The postpone-during-lockout escape hatch still applies in Entire mode.
-        scheduler.config.strict.allow_postpone_during_lockout = true;
-        assert!(scheduler.status(clock(10)).can_postpone);
         assert!(
-            scheduler
-                .handle_command(&Command::Postpone, clock(10))
+            host.handle_command(&Command::Postpone, clock(6_000))
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn authoritative_coop_timing_corrects_an_existing_overlays_unlock_deadline() {
+        for (guest_start, host_start, expected_remaining) in
+            [(1_000, 2_000, 4_000), (2_000, 1_000, 3_000)]
+        {
+            let mut host = test_scheduler();
+            host.config.schedule.mini.duration = DurationMs(10_000);
+            let mut guest = test_scheduler();
+            let (working, _) = host.coop_snapshot(uuid::Uuid::nil(), 1, clock(0));
+            assert!(guest.adopt_coop_snapshot(&working, clock(0)).is_empty());
+
+            let effects = guest.handle_event(SchedulerEvent::Tick, clock(guest_start));
+            let [Effect::StartOverlay(initial)] = effects.as_slice() else {
+                panic!("expected the predicted overlay");
+            };
+            assert_eq!(initial.postpone_remaining, DurationMs(5_000));
+            host.handle_event(SchedulerEvent::Tick, clock(host_start));
+
+            let (authoritative, _) = host.coop_snapshot(uuid::Uuid::nil(), 2, clock(3_000));
+            let effects = guest.adopt_coop_snapshot(&authoritative, clock(3_000));
+            let [
+                Effect::StopOverlay { session_id },
+                Effect::StartOverlay(corrected),
+            ] = effects.as_slice()
+            else {
+                panic!("expected the existing overlay to be replaced with corrected timing");
+            };
+            assert_eq!(*session_id, initial.session_id);
+            assert_eq!(corrected.session_id, initial.session_id);
+            assert_eq!(corrected.postpone_remaining, DurationMs(expected_remaining));
+            let unlock = 3_000 + corrected.postpone_remaining.as_millis();
+            assert!(!guest.status(clock(unlock - 1)).can_postpone);
+            assert!(guest.status(clock(unlock)).can_postpone);
+            assert!(
+                guest
+                    .adopt_coop_snapshot(&authoritative, clock(3_500))
+                    .is_empty(),
+                "unchanged authoritative timing must not restart the overlay"
+            );
+            assert_eq!(
+                host.handle_command(&Command::Postpone, clock(unlock - 1)),
+                Err(SchedulerError::PostponeLocked)
+            );
+            assert!(
+                host.handle_command(&Command::Postpone, clock(unlock))
+                    .is_ok()
+            );
+        }
+    }
+
+    #[test]
+    fn repeated_coop_snapshots_do_not_replace_overlays_for_clock_sampling_jitter() {
+        let mut host = test_scheduler();
+        host.config.schedule.mini.duration = DurationMs(10_000);
+        host.handle_command(&Command::Mini, clock(1_000)).unwrap();
+        let (snapshot, _) = host.coop_snapshot(uuid::Uuid::nil(), 1, clock(2_000));
+        let mut guest = test_scheduler();
+        let effects = guest.adopt_coop_snapshot(&snapshot, clock(2_000));
+        let [Effect::StartOverlay(initial)] = effects.as_slice() else {
+            panic!("expected the initial overlay");
+        };
+        assert_eq!(initial.postpone_remaining, DurationMs(4_000));
+
+        for (ms, wall_offset_ms) in [(2_500, 1), (3_000, -1), (3_500, 1), (4_000, 0)] {
+            let mut now = clock(ms);
+            now.wall_unix_ms = now.wall_unix_ms.saturating_add_signed(wall_offset_ms);
+            assert!(
+                guest.adopt_coop_snapshot(&snapshot, now).is_empty(),
+                "wall/boot sampling jitter must not replace the visible overlay"
+            );
+            assert_eq!(guest.status(now).active_session, Some(initial.session_id));
+        }
+    }
+
+    #[test]
+    fn restarting_during_a_break_preserves_the_postponement_unlock_time() {
+        let mut scheduler = test_scheduler();
+        scheduler.config.schedule.mini.duration = DurationMs(10_000);
+        scheduler
+            .handle_command(&Command::Mini, clock(1_000))
+            .unwrap();
+        let snapshot =
+            serde_json::from_str(&serde_json::to_string(&scheduler.snapshot()).unwrap()).unwrap();
+        let mut restored = Scheduler::restore(
+            scheduler.config.clone(),
+            "boot".into(),
+            clock(3_000),
+            "/tmp/vimutti.sock".into(),
+            snapshot,
+        );
+        assert!(!restored.status(clock(5_999)).can_postpone);
+        assert_eq!(
+            restored.handle_command(&Command::Postpone, clock(5_999)),
+            Err(SchedulerError::PostponeLocked)
+        );
+        assert!(
+            restored
+                .handle_command(&Command::Postpone, clock(6_000))
                 .is_ok()
         );
     }
@@ -2444,15 +2496,18 @@ mod tests {
     fn each_break_allows_one_postpone_per_cycle() {
         for cmd in [Command::Mini, Command::Long, Command::Rest] {
             let mut s = test_scheduler();
+            s.config.schedule.mini.duration = DurationMs(10_000);
+            s.config.schedule.long.duration = DurationMs(10_000);
+            s.config.schedule.rest.duration = DurationMs(10_000);
             let effects = s.handle_command(&cmd, clock(0)).unwrap();
             let [Effect::StartOverlay(first)] = &effects[..] else {
                 panic!("expected an initial overlay");
             };
             assert!(first.can_postpone);
             let due_id = s.active_break().unwrap().due.id;
-            assert!(s.status(clock(20)).can_postpone);
-            s.handle_command(&Command::Postpone, clock(20)).unwrap();
-            assert_eq!(s.status(clock(20)).postpone_count, 1);
+            assert!(s.status(clock(5_000)).can_postpone);
+            s.handle_command(&Command::Postpone, clock(5_000)).unwrap();
+            assert_eq!(s.status(clock(5_000)).postpone_count, 1);
 
             let SchedulerState::Running { context } = s.state() else {
                 panic!("expected a pending postponed break");
@@ -2485,9 +2540,10 @@ mod tests {
             };
             assert_ne!(s.active_break().unwrap().due.id, due_id);
             assert!(next.can_postpone);
-            assert!(s.status(clock(next_due)).can_postpone);
+            assert!(!s.status(clock(next_due)).can_postpone);
+            assert!(s.status(clock(next_due + 5_000)).can_postpone);
             assert_eq!(s.status(clock(next_due)).postpone_count, 0);
-            s.handle_command(&Command::Postpone, clock(next_due))
+            s.handle_command(&Command::Postpone, clock(next_due + 5_000))
                 .unwrap();
         }
     }
@@ -2511,12 +2567,13 @@ mod tests {
     #[test]
     fn long_postpone_can_remain_enabled() {
         let mut scheduler = test_scheduler();
+        scheduler.config.schedule.long.duration = DurationMs(10_000);
         scheduler.config.postpone.mini.enabled = false;
         scheduler.handle_command(&Command::Long, clock(0)).unwrap();
-        assert!(scheduler.status(clock(20)).can_postpone);
+        assert!(scheduler.status(clock(5_000)).can_postpone);
         assert!(
             scheduler
-                .handle_command(&Command::Postpone, clock(20))
+                .handle_command(&Command::Postpone, clock(5_000))
                 .is_ok()
         );
     }
@@ -2728,17 +2785,18 @@ mod tests {
     #[test]
     fn rest_postpone_uses_its_own_rule_and_preserves_the_kind() {
         let mut scheduler = test_scheduler();
+        scheduler.config.schedule.rest.duration = DurationMs(10_000);
         scheduler.config.postpone.rest.duration = DurationMs::from_millis(700);
         scheduler.handle_command(&Command::Rest, clock(0)).unwrap();
         scheduler
-            .handle_command(&Command::Postpone, clock(20))
+            .handle_command(&Command::Postpone, clock(5_020))
             .unwrap();
 
         let due = match scheduler.state() {
             SchedulerState::Running { context } => context.next_due_mono_ms,
             state => panic!("unexpected state {state:?}"),
         };
-        assert_eq!(due, 720);
+        assert_eq!(due, 5_720);
         let effects = scheduler.handle_event(SchedulerEvent::Tick, clock(due));
         let [Effect::StartOverlay(spec)] = effects.as_slice() else {
             panic!("expected the postponed overlay");

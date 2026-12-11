@@ -97,9 +97,9 @@ Vimutti works without a configuration file. To change the defaults:
 vimutti settings
 ```
 
-The settings window covers scheduling, break actions, strict mode,
-display behavior, collaboration, idle recovery, and tray visibility.
-It validates changes before saving and reloads the running daemon.
+The settings window covers scheduling, break actions, display
+behavior, collaboration, idle recovery, and tray visibility. It
+validates changes before saving and reloads the running daemon.
 Advanced monitor, recovery, message, and logging options remain
 available in TOML. Generate an example only if you don't already have
 a config file:
@@ -208,17 +208,9 @@ expires during sleep, shutdown is requested on resume.
 Local midnight resets usage and clears any active Enough overlay or
 countdown.
 
-### Strict mode
+### (Hyprland) Shortcut blocking
 
-Set `strict.mode` to one of these values:
-
-- `off`: postponement is available immediately.
-- `delay`: postponement is available immediately, while shortcut
-  inhibition can still be enabled.
-- `entire`: postponement is locked for the whole break
-  (`allow_postpone_during_lockout` still permits postponing).
-
-Set `strict.inhibit_shortcuts = true` to request standard Wayland
+During reminder breaks, Vimutti always requests standard Wayland
 shortcut inhibition while the overlay is active. With
 `hyprland.submap_fallback = true`, the daemon also enters a temporary
 Hyprland `vimutti` submap because layer surfaces do not reliably
@@ -252,7 +244,14 @@ duration = "10m"
 
 Each break can be postponed at most once per cycle. The **Postpone
 once** button is omitted when postponement is disabled or already
-used. The next break cycle allows postponement again.
+used. Otherwise, it stays disabled for the first **5 seconds** after
+the break starts. Other postponement requests are also rejected during
+those 5 seconds. The next break cycle allows postponement again.
+Enough cannot be postponed.
+
+There is no `[strict]` configuration section anymore. Existing
+`[strict]` settings are ignored and removed when Vimutti saves the
+configuration.
 
 ### Manual resume
 
@@ -299,9 +298,9 @@ tray does not affect the scheduler or overlays.
 - `none`: makes the full overlay click-through.
 
 `display.keyboard_mode` accepts `none`, `on-demand`, or `exclusive`.
-The default is `on-demand`. Enabling `strict.inhibit_shortcuts` uses
-exclusive keyboard focus on the content surface while the overlay is
-visible.
+The default is `on-demand`. During reminder breaks, shortcut
+inhibition always uses exclusive keyboard focus on the content surface
+while the overlay is visible.
 
 ## Monitors
 

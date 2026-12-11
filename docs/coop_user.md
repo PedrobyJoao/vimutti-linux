@@ -57,12 +57,15 @@ The invite is consumed by `vimutti coop join` and will not join a room
 when opened in a browser.
 
 The host remains authoritative for anything that coordinates the room:
-cadence, break duration and kind, automatic wake grace,
-strict/postpone rules, manual resume, and notification enablement and
-lead times. A guest's postpone or manual-break command is sent to the
-host, and the resulting host snapshot is mirrored back. If manual
-resume is enabled by the host, a key press or click from any
-participant resumes the room after the countdown reaches zero.
+cadence, break duration and kind, automatic wake grace, postponement
+rules, manual resume, and notification enablement and lead times. A
+guest's postpone or manual-break command is sent to the host, and the
+resulting host snapshot is mirrored back. If manual resume is enabled
+by the host, a key press or click from any participant resumes the
+room after the countdown reaches zero. Postponement unlocks five
+seconds after the host's break start, if enabled and not already used
+in that cycle. Shortcut blocking is always requested locally during
+reminder breaks.
 
 Presentation stays local: each participant keeps their own monitor
 selection, display mode, pointer behavior, messages, completion sound,

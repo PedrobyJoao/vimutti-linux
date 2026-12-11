@@ -316,7 +316,7 @@ mod tests {
                 "spec": {
                     "session_id": session,
                     "kind": "mini", "duration": "15s",
-                    "strict_remaining": "0s",
+                    "postpone_remaining": "5s",
                     "can_postpone": false, "manual_resume": false,
                     "message": null, "socket_path": "unused",
                 },

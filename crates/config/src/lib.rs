@@ -7,6 +7,7 @@ use std::{
 
 use nix::unistd::Uid;
 use thiserror::Error;
+use vimutti_core::StartupConfig;
 use vimutti_core::{AppConfig, DurationMs};
 use vimutti_core::{BreakTiming, LongBreakTiming, RestBreakTiming};
 use vimutti_core::{CompletionConfig, CompletionSound};
@@ -19,7 +20,6 @@ use vimutti_core::{KeyboardMode, Layer, PointerMode};
 use vimutti_core::{MissedBreakPolicy, RecoveryConfig};
 use vimutti_core::{NotificationsConfig, ScheduleConfig};
 use vimutti_core::{PostponeConfig, PostponeRule};
-use vimutti_core::{StartupConfig, StrictConfig, StrictMode};
 
 mod messages;
 
@@ -165,11 +165,6 @@ pub fn defaults() -> AppConfig {
                 enabled: true,
                 duration: DurationMs::from_millis(10 * 60 * 1_000),
             },
-        },
-        strict: StrictConfig {
-            mode: StrictMode::Delay,
-            allow_postpone_during_lockout: false,
-            inhibit_shortcuts: true,
         },
         display: DisplayConfig {
             mode: DisplayMode::DimAllContentOne,
@@ -635,10 +630,6 @@ mod tests {
             .as_table_mut()
             .unwrap()
             .remove("enabled");
-        root["strict"]
-            .as_table_mut()
-            .unwrap()
-            .remove("inhibit_shortcuts");
         root["hyprland"]
             .as_table_mut()
             .unwrap()
@@ -647,11 +638,21 @@ mod tests {
         let decoded: AppConfig = toml::from_str(&source).unwrap();
         assert!(decoded.postpone.mini.enabled);
         assert!(decoded.postpone.long.enabled);
-        assert!(!decoded.strict.inhibit_shortcuts);
         assert!(!decoded.hyprland.submap_fallback);
         assert!(!decoded.completion.manual_resume);
         assert_eq!(decoded.completion.sound, CompletionSound::WarmRise);
         assert!(decoded.tray.enabled);
+    }
+
+    #[test]
+    fn obsolete_strict_settings_are_ignored_and_not_saved() {
+        let source = format!(
+            "{}\n[strict]\nmode = 'off'\nallow_postpone_during_lockout = true\ninhibit_shortcuts = false\n",
+            example_toml()
+        );
+        let decoded: AppConfig = toml::from_str(&source).unwrap();
+        assert_eq!(decoded, defaults());
+        assert!(!toml::to_string(&decoded).unwrap().contains("[strict]"));
     }
 
     #[test]

@@ -85,7 +85,6 @@ fn only_schedule_and_enough_wait_for_local_midnight() {
     let mut timer = scheduler(true);
     let original = timer.config.clone();
     let mut config = edited(&original);
-    config.strict.mode = StrictMode::Entire;
     config.postpone.mini.enabled = false;
     config.completion.manual_resume = true;
     config.notifications.enabled = false;
@@ -93,7 +92,6 @@ fn only_schedule_and_enough_wait_for_local_midnight() {
     config.recovery.wake_grace = DurationMs(7_000);
     timer.replace_config(config.clone(), clock(0, NOON));
     assert_rules(&timer, &original);
-    assert_eq!(timer.config.strict, config.strict);
     assert_eq!(timer.config.postpone, config.postpone);
     assert_eq!(timer.config.completion, config.completion);
     assert_eq!(timer.config.notifications, config.notifications);

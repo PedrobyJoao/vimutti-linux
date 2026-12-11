@@ -514,8 +514,6 @@ mod tests {
                     kind: BreakKind::Mini,
                     starts_unix_ms: 1_000,
                     duration_ms: 20_000,
-                    strict_duration_ms: 0,
-                    strict_entire: false,
                     manual_resume: false,
                     can_postpone: true,
                 },
@@ -529,8 +527,6 @@ mod tests {
                 mini_notification_lead_ms: 20_000,
                 long_notification_lead_ms: 40_000,
                 rest_notification_lead_ms: 60_000,
-                allow_postpone_during_lockout: true,
-                inhibit_shortcuts: true,
             }),
         };
         route_message(
