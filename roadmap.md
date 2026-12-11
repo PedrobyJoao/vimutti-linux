@@ -23,10 +23,20 @@ v0.3.0:
 - [x] status UI
 - [x] weekly schedule with different timers
 - [x] fix: overlay rereads invalid configuration
-- [ ] fix: rebuild invalidates the daemon’s executable path
-- [ ] status: weekly profile if any applied (only profile name)
-- [ ] status: if new config is being loaded for the next day
-- [ ] change name to Vimutti (as it will later support X11)
+- [x] fix: rebuild invalidates the daemon’s executable path
+- [ ] remove old configs
+  - [ ] startup?
+  - [ ] strict
+- [ ] remove <reminder> after <n> <other_reminders>
+- [x] remove postpone cmd
+- [ ] remove strict option
+- [ ] docs: remove unnecessary things
+  - [ ] docs: which coop docs to keep
+- [x] change name to Vimutti
+- [x] another repo
+
+v0.3.1:
+
 - [ ] if user gets idle for `x`, reset all reminder timers where the
       resting time is `x` or less (it just happened, I was about to
       have Rest reminder, so I went to rest myself for more than 30
@@ -34,13 +44,6 @@ v0.3.0:
       2hours, instead, it should removed the 40min that I actually
       rested, and the rest reminder kept it up from 40min countdown
       instead)
-- [ ] another repo
-- [ ] remove old configs: startup
-- [ ] remove <reminder> after <n> <other_reminders>
-
-v0.3.1:
-
-- [ ] pomodoro mode
 - [ ] allowed hours to compute in a day (e.g.: not after 9pm)
 - [ ] if turned off -> on after enough, the second enough reminder
       just waits 30 seconds before turning off (or even less)
@@ -61,7 +64,6 @@ v0.3.1:
 
 v0.3.2:
 
-- [ ] remove postpone cmd
 - [ ] decide about messages defaults
 - [ ] lol rust builds takes an eternity, solves that or another pl?
 - [ ] AUR publish auth
@@ -71,10 +73,9 @@ v0.3.2:
 - [ ] homemanager config
 - [ ] nixpkgs?
 - [ ] mindfulness pretty frontend
-- [ ] remove strict option
-- [ ] docs: remove unnecessary things
-  - [ ] docs: which coop docs to keep
 - [ ] don't necessarily include UI in the package
+- [ ] status: weekly profile if any applied (only profile name)
+- [ ] status: if new config is being loaded for the next day
 
 vFuture:
 
@@ -84,3 +85,4 @@ vFuture:
 - [ ] extreme: make impossible to kill the app process
 - [ ] allow users to set their own reminder schedules (e.g.: I want to
       take Long at 09:00, 09:30...)
+- [ ] pomodoro mode

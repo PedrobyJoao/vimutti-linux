@@ -10,8 +10,8 @@ use gtk::{gdk, gio, prelude::*};
 use gtk4 as gtk;
 use gtk4_layer_shell::{Edge, KeyboardMode as LayerKeyboardMode, Layer as ShellLayer, LayerShell};
 use vimutti_core::{
-    ContentSelector, DisplayMode, KeyboardMode, Layer, OutputInfo, OverlaySettings, OverlaySpec,
-    PointerMode,
+    Command as CoreCommand, ContentSelector, DisplayMode, KeyboardMode, Layer, OutputInfo,
+    OverlaySettings, OverlaySpec, PointerMode,
 };
 use vimutti_platform_linux::{HyprlandClient, SELF_EXECUTABLE};
 
@@ -235,10 +235,6 @@ impl OverlayManager {
         if let Some(button) = &postpone {
             button.set_sensitive(strict_complete || self.spec.allow_postpone_during_lockout);
         }
-        if content && input_owner {
-            configure_action_keys(&window, postpone.as_ref());
-        }
-
         configure_input_region(&window, panel.as_ref(), self.config.display.pointer_mode);
         window.present();
         configure_shortcut_inhibition(&window, inhibit_shortcuts);
@@ -367,7 +363,10 @@ fn build_content(
     let postpone = spec.can_postpone.then(|| {
         let button = gtk::Button::with_label("Postpone once");
         button.add_css_class("vimutti-action");
-        button.connect_clicked(|_| invoke_cli("postpone"));
+        let socket_path = spec.socket_path.clone();
+        button.connect_clicked(move |_| {
+            postpone_break(socket_path.clone());
+        });
         actions.append(&button);
         button
     });
@@ -410,55 +409,6 @@ fn panel_layout(monitor_width: i32, monitor_height: i32) -> PanelLayout {
         compact,
         vertical_actions: monitor_width < 480,
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum OverlayAction {
-    Postpone,
-}
-
-fn action_for_key(key: gdk::Key, modifiers: gdk::ModifierType) -> Option<OverlayAction> {
-    let command_modifiers = gdk::ModifierType::SHIFT_MASK
-        | gdk::ModifierType::CONTROL_MASK
-        | gdk::ModifierType::ALT_MASK
-        | gdk::ModifierType::SUPER_MASK;
-    if modifiers.intersects(command_modifiers) {
-        return None;
-    }
-
-    match key
-        .to_unicode()
-        .map(|character| character.to_ascii_lowercase())
-    {
-        Some('p') => Some(OverlayAction::Postpone),
-        _ => None,
-    }
-}
-
-fn configure_action_keys(window: &gtk::ApplicationWindow, postpone: Option<&gtk::Button>) {
-    let postpone = postpone.map(|button| button.downgrade());
-    let controller = gtk::EventControllerKey::new();
-    controller.set_propagation_phase(gtk::PropagationPhase::Capture);
-    controller.connect_key_pressed(move |_, key, _, modifiers| {
-        let Some(action) = action_for_key(key, modifiers) else {
-            return glib::Propagation::Proceed;
-        };
-        let enabled = match action {
-            OverlayAction::Postpone => postpone
-                .as_ref()
-                .and_then(glib::WeakRef::upgrade)
-                .is_some_and(|button| button.is_sensitive()),
-        };
-        if enabled {
-            invoke_cli(match action {
-                OverlayAction::Postpone => "postpone",
-            });
-            glib::Propagation::Stop
-        } else {
-            glib::Propagation::Proceed
-        }
-    });
-    window.add_controller(controller);
 }
 
 fn configure_manual_resume_input(
@@ -598,6 +548,57 @@ fn invoke_cli(command: &str) {
     {
         tracing::warn!(%error, command, "failed to invoke vimutti command");
     }
+}
+
+const POSTPONE_TIMEOUT: Duration = Duration::from_secs(2);
+
+#[derive(Debug)]
+enum PostponeError {
+    Timeout,
+    Transport(vimutti_ipc::IpcError),
+    Rejected(String),
+}
+
+async fn request_postpone(socket_path: &str, timeout: Duration) -> Result<(), PostponeError> {
+    match tokio::time::timeout(
+        timeout,
+        vimutti_ipc::request(socket_path, CoreCommand::Postpone),
+    )
+    .await
+    {
+        Err(_) => Err(PostponeError::Timeout),
+        Ok(Err(error)) => Err(PostponeError::Transport(error)),
+        Ok(Ok(response)) if !response.ok => Err(PostponeError::Rejected(response.message)),
+        Ok(Ok(_)) => Ok(()),
+    }
+}
+
+fn postpone_break(socket_path: String) {
+    // Keep the GTK loop responsive while the daemon handles the request.
+    std::thread::spawn(move || {
+        let runtime = match tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        {
+            Ok(runtime) => runtime,
+            Err(error) => {
+                tracing::warn!(%error, "failed to start postpone request");
+                return;
+            }
+        };
+        match runtime.block_on(request_postpone(&socket_path, POSTPONE_TIMEOUT)) {
+            Ok(()) => {}
+            Err(PostponeError::Timeout) => {
+                tracing::warn!("postpone request timed out");
+            }
+            Err(PostponeError::Transport(error)) => {
+                tracing::warn!(%error, "failed to send postpone request");
+            }
+            Err(PostponeError::Rejected(message)) => {
+                tracing::warn!(%message, "daemon rejected postpone request");
+            }
+        }
+    });
 }
 
 fn install_css(config: &OverlaySettings) {
@@ -802,7 +803,7 @@ fn format_countdown(duration: Duration) -> String {
 
 #[cfg(test)]
 mod tests {
-    use vimutti_core::MonitorIdentity;
+    use vimutti_core::{MonitorIdentity, Response};
 
     use super::*;
 
@@ -831,24 +832,82 @@ mod tests {
         assert_eq!(parse_hex_color("invalid"), None);
     }
 
-    #[test]
-    fn plain_action_keys_are_recognized() {
-        assert_eq!(
-            action_for_key(gdk::Key::s, gdk::ModifierType::empty()),
-            None
-        );
-        assert_eq!(
-            action_for_key(gdk::Key::P, gdk::ModifierType::LOCK_MASK),
-            Some(OverlayAction::Postpone)
-        );
-        assert_eq!(
-            action_for_key(gdk::Key::p, gdk::ModifierType::CONTROL_MASK),
-            None
-        );
-        assert_eq!(
-            action_for_key(gdk::Key::Escape, gdk::ModifierType::empty()),
-            None
-        );
+    #[tokio::test]
+    async fn postpone_request_uses_configured_socket_and_completes() {
+        let directory = tempfile::tempdir().unwrap();
+        let socket = directory.path().join("vimutti/control.sock");
+        let server = vimutti_ipc::Server::bind(&socket).unwrap();
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(4);
+        let server_task = tokio::spawn(server.run(sender));
+        let responder = tokio::spawn(async move {
+            let incoming = receiver.recv().await.unwrap();
+            assert_eq!(incoming.request.command, CoreCommand::Postpone);
+            incoming
+                .respond_to
+                .send(Response {
+                    version: vimutti_ipc::IPC_VERSION,
+                    request_id: incoming.request.request_id,
+                    ok: true,
+                    message: "break postponed".into(),
+                    data: None,
+                })
+                .unwrap();
+        });
+
+        request_postpone(socket.to_str().unwrap(), POSTPONE_TIMEOUT)
+            .await
+            .unwrap();
+        responder.await.unwrap();
+        server_task.abort();
+    }
+
+    #[tokio::test]
+    async fn postpone_request_reports_daemon_rejection() {
+        let directory = tempfile::tempdir().unwrap();
+        let socket = directory.path().join("vimutti/control.sock");
+        let server = vimutti_ipc::Server::bind(&socket).unwrap();
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(4);
+        let server_task = tokio::spawn(server.run(sender));
+        let responder = tokio::spawn(async move {
+            let incoming = receiver.recv().await.unwrap();
+            incoming
+                .respond_to
+                .send(Response {
+                    version: vimutti_ipc::IPC_VERSION,
+                    request_id: incoming.request.request_id,
+                    ok: false,
+                    message: "postpone limit reached".into(),
+                    data: None,
+                })
+                .unwrap();
+        });
+
+        let error = request_postpone(socket.to_str().unwrap(), POSTPONE_TIMEOUT)
+            .await
+            .unwrap_err();
+        match error {
+            PostponeError::Rejected(message) => {
+                assert_eq!(message, "postpone limit reached");
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+        responder.await.unwrap();
+        server_task.abort();
+    }
+
+    #[tokio::test]
+    async fn postpone_request_times_out_when_daemon_does_not_respond() {
+        let directory = tempfile::tempdir().unwrap();
+        let socket = directory.path().join("vimutti/control.sock");
+        let server = vimutti_ipc::Server::bind(&socket).unwrap();
+        let (sender, _receiver) = tokio::sync::mpsc::channel(4);
+        let server_task = tokio::spawn(server.run(sender));
+
+        let error = request_postpone(socket.to_str().unwrap(), Duration::from_millis(100))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, PostponeError::Timeout));
+        server_task.abort();
     }
 
     #[test]

@@ -8,9 +8,13 @@ rust-version.workspace = true
 [dependencies]
 vimutti-config = { path = "../config" }
 vimutti-core = { path = "../core" }
+vimutti-ipc = { path = "../ipc" }
 vimutti-platform-linux.workspace = true
 glib.workspace = true
 gtk4.workspace = true
 gtk4-layer-shell.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

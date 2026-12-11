@@ -1087,7 +1087,9 @@ dependencies = [
  "gtk4-layer-shell",
  "vimutti-config",
  "vimutti-core",
+ "vimutti-ipc",
  "vimutti-platform-linux",
+ "tempfile",
  "tokio",
  "tracing",
 ]

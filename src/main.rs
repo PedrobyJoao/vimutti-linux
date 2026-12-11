@@ -30,8 +30,6 @@ enum CliCommand {
     ResumeBreak,
     #[command(hide = true)]
     AcknowledgeEnough { session_id: String },
-    /// Postpone the active break when policy allows it.
-    Postpone,
     /// Start a mini break immediately.
     Mini,
     /// Start a long break immediately.
@@ -117,7 +115,6 @@ async fn execute(arguments: Arguments) -> Result<()> {
                 .context("invalid Enough session ID")?;
             send(Command::AcknowledgeEnough { session_id }, false).await
         }
-        CliCommand::Postpone => send(Command::Postpone, false).await,
         CliCommand::Mini => send(Command::Mini, false).await,
         CliCommand::Long => send(Command::Long, false).await,
         CliCommand::Rest => send(Command::Rest, false).await,
@@ -274,13 +271,27 @@ fn init_logging(overlay: bool) {
         .unwrap_or("compact");
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new(format!("vimutti={level},warn")));
-    let builder = tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_target(false);
-    if format == "json" {
-        builder.json().init();
+    if overlay {
+        // The daemon starts overlays with stdout discarded and stderr
+        // inherited, so overlay diagnostics must go to stderr.
+        let builder = tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_target(false)
+            .with_writer(std::io::stderr);
+        if format == "json" {
+            builder.json().init();
+        } else {
+            builder.compact().init();
+        }
     } else {
-        builder.compact().init();
+        let builder = tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_target(false);
+        if format == "json" {
+            builder.json().init();
+        } else {
+            builder.compact().init();
+        }
     }
 }
 
@@ -385,6 +396,14 @@ mod tests {
     #[test]
     fn skip_is_not_a_cli_command() {
         let arguments = ["vimutti", "skip"];
+        let error = Arguments::try_parse_from(arguments).unwrap_err();
+        let expected = clap::error::ErrorKind::InvalidSubcommand;
+        assert_eq!(error.kind(), expected);
+    }
+
+    #[test]
+    fn postpone_is_not_a_cli_command() {
+        let arguments = ["vimutti", "postpone"];
         let error = Arguments::try_parse_from(arguments).unwrap_err();
         let expected = clap::error::ErrorKind::InvalidSubcommand;
         assert_eq!(error.kind(), expected);

@@ -301,9 +301,7 @@ tray does not affect the scheduler or overlays.
 `display.keyboard_mode` accepts `none`, `on-demand`, or `exclusive`.
 The default is `on-demand`. Enabling `strict.inhibit_shortcuts` uses
 exclusive keyboard focus on the content surface while the overlay is
-visible. Press plain `p` to postpone. The shortcut does nothing when
-postponement is disabled, locked by strict mode, or out of
-postponements.
+visible.
 
 ## Monitors
 
@@ -343,7 +341,6 @@ If a configured monitor is unavailable, Vimutti follows the entries in
 
 ```text
 vimutti status [--ui, --json]
-vimutti postpone
 vimutti mini
 vimutti long
 vimutti rest
@@ -357,8 +354,6 @@ vimutti coop leave
 vimutti settings
 vimutti example-config
 ```
-
-`postpone` follows the active strict-mode and postpone settings.
 
 ## Troubleshooting
 

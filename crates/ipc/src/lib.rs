@@ -137,7 +137,7 @@ async fn handle_connection(
     let request: Request = read_frame(&mut stream).await?;
     let request_id = request.request_id;
     if request.version != IPC_VERSION {
-        write_frame(
+        write_response(
             &mut stream,
             &Response {
                 version: IPC_VERSION,
@@ -160,7 +160,21 @@ async fn handle_connection(
         .await
         .map_err(|_| IpcError::DaemonClosed)?;
     let response = response.await.map_err(|_| IpcError::DaemonClosed)?;
-    write_frame(&mut stream, &response).await
+    write_response(&mut stream, &response).await
+}
+
+async fn write_response(stream: &mut UnixStream, response: &Response) -> Result<(), IpcError> {
+    match write_frame(stream, response).await {
+        Err(IpcError::Io(error))
+            if matches!(
+                error.kind(),
+                io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset
+            ) =>
+        {
+            Ok(())
+        }
+        result => result,
+    }
 }
 
 async fn read_frame<T>(stream: &mut UnixStream) -> Result<T, IpcError>
@@ -231,6 +245,38 @@ mod tests {
         assert!(matches!(
             Server::bind(&socket),
             Err(IpcError::AlreadyRunning)
+        ));
+    }
+
+    #[tokio::test]
+    async fn response_write_ignores_disconnected_client() {
+        let (mut server, client) = UnixStream::pair().unwrap();
+        drop(client);
+        let response = Response {
+            version: IPC_VERSION,
+            request_id: Uuid::new_v4(),
+            ok: true,
+            message: "postponed".into(),
+            data: None,
+        };
+
+        write_response(&mut server, &response).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn response_write_reports_non_disconnect_failures() {
+        let (mut server, _client) = UnixStream::pair().unwrap();
+        let response = Response {
+            version: IPC_VERSION,
+            request_id: Uuid::new_v4(),
+            ok: true,
+            message: "x".repeat(MAX_FRAME_SIZE),
+            data: None,
+        };
+
+        assert!(matches!(
+            write_response(&mut server, &response).await,
+            Err(IpcError::FrameTooLarge)
         ));
     }
 }
