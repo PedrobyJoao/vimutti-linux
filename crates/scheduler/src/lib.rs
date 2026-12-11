@@ -316,9 +316,7 @@ impl Scheduler {
             let previous = snapshot.last_clock;
             let _ = snapshot.enough.advance(previous, now, working);
         }
-        let mut state = if !config.startup.recover_state {
-            Self::fresh_running(&config, now)
-        } else if snapshot.schema_version != STATE_SCHEMA_VERSION {
+        let mut state = if snapshot.schema_version != STATE_SCHEMA_VERSION {
             SchedulerState::Recovering {
                 reason: format!("unsupported state schema {}", snapshot.schema_version),
             }
@@ -328,9 +326,7 @@ impl Scheduler {
             snapshot.state
         };
 
-        let mut fresh = !config.startup.recover_state
-            || !same_boot
-            || snapshot.schema_version != STATE_SCHEMA_VERSION;
+        let mut fresh = !same_boot || snapshot.schema_version != STATE_SCHEMA_VERSION;
         if let MissedBreakPolicy::Reset = config.recovery.missed_break
             && state_is_overdue(&state, now)
         {
@@ -2812,13 +2808,19 @@ mod tests {
     fn daemon_restart_preserves_screen_time() {
         let mut scheduler = test_scheduler();
         scheduler.handle_event(SchedulerEvent::Tick, clock(500));
-        let snapshot = scheduler.snapshot();
+        let remaining = scheduler.status(clock(500)).remaining_ms.unwrap();
+        let saved = serde_json::to_string(&scheduler.snapshot()).unwrap();
+        let snapshot = serde_json::from_str(&saved).unwrap();
         let mut restored = Scheduler::restore(
             scheduler.config.clone(),
             "boot".into(),
-            clock(500),
+            clock(550),
             "/tmp/vimutti.sock".into(),
             snapshot,
+        );
+        assert_eq!(
+            restored.status(clock(550)).remaining_ms,
+            Some(remaining - 50)
         );
         restored.handle_event(SchedulerEvent::Tick, clock(600));
         assert_eq!(

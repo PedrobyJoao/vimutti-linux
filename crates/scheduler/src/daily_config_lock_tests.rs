@@ -164,23 +164,20 @@ fn enabling_freezes_current_rules_and_disabling_waits() {
 }
 
 #[test]
-fn restarts_and_reboots_preserve_the_lock_without_break_recovery() {
-    for recover in [false, true] {
-        for boot in ["boot", "new-boot"] {
-            let timer = scheduler(true);
-            let original = timer.config.clone();
-            // Startup must not bypass the lock with new edits.
-            let mut config = edited(&original);
-            config.daily_config_lock.enabled = false;
-            config.startup.recover_state = recover;
-            let now = clock(0, NOON + 1);
-            let mut timer = load(&timer, config.clone(), boot, now);
-            assert_rules(&timer, &original);
-            assert!(timer.has_pending_config());
-            timer = load(&timer, config.clone(), boot, clock(1, 1));
-            assert_rules(&timer, &config);
-            assert!(!timer.has_pending_config());
-        }
+fn restarts_and_reboots_preserve_the_lock() {
+    for boot in ["boot", "new-boot"] {
+        let timer = scheduler(true);
+        let original = timer.config.clone();
+        // Startup must not bypass the lock with new edits.
+        let mut config = edited(&original);
+        config.daily_config_lock.enabled = false;
+        let now = clock(0, NOON + 1);
+        let mut timer = load(&timer, config.clone(), boot, now);
+        assert_rules(&timer, &original);
+        assert!(timer.has_pending_config());
+        timer = load(&timer, config.clone(), boot, clock(1, 1));
+        assert_rules(&timer, &config);
+        assert!(!timer.has_pending_config());
     }
 }
 

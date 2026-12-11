@@ -218,7 +218,6 @@ fn daemon_restart_preserves_usage_prompt_and_started_deadline() {
     let mut scheduler = restore(&scheduler, 600, "boot");
     assert_eq!(scheduler.enough.used_ms, 600);
     scheduler.handle_event(SchedulerEvent::Tick, clock(1_000));
-    scheduler.config.startup.recover_state = false;
     let mut scheduler = restore(&scheduler, 1_100, "boot");
     assert!(matches!(scheduler.startup_effects(clock(1_100)).as_slice(),
         [Effect::StartEnoughOverlay(spec)]
@@ -253,10 +252,6 @@ fn daemon_restart_preserves_usage_prompt_and_started_deadline() {
 fn enough_accounting_is_independent_of_break_recovery() {
     let mut scheduler = scheduler();
     scheduler.handle_event(SchedulerEvent::Tick, clock(400));
-    scheduler.config.startup.recover_state = false;
-    assert_eq!(restore(&scheduler, 600, "boot").enough.used_ms, 600);
-
-    scheduler.config.startup.recover_state = true;
     scheduler.config.recovery.missed_break = MissedBreakPolicy::Reset;
     scheduler.config.schedule.mini.interval = DurationMs(500);
     scheduler.handle_event(SchedulerEvent::Tick, clock(400));

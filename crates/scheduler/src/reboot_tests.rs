@@ -47,39 +47,36 @@ fn counters(ms: u64) -> ScreenTime {
 }
 
 #[test]
-fn reboot_recovers_all_timers_independently_of_startup_setting() {
-    for recover_state in [false, true] {
-        let mut timer = scheduler();
-        timer.config.startup.recover_state = recover_state;
-        timer.handle_event(SchedulerEvent::Tick, clock(800));
-        let context = context_in_mut(&mut timer.state).unwrap();
-        context.screen_time.long_ms = 1_400;
-        context.screen_time.rest_ms = 2_000;
-        let now = reboot_clock(1_100);
-        let mut timer = restore(&timer, now);
-        let status = timer.status(now);
-        let expected = ScreenTime {
-            mini_ms: 500,
-            long_ms: 1_100,
-            rest_ms: 1_700,
-        };
-        assert_eq!(status.screen_time, expected);
-        assert_eq!(status.enough.used_ms, 800);
-        assert_eq!(status.remaining_ms, Some(600_000 - 500));
-        assert_eq!(timer.snapshot().boot_id, "new-boot");
-        assert_eq!(timer.snapshot().last_clock, now);
+fn reboot_recovers_all_timers() {
+    let mut timer = scheduler();
+    timer.handle_event(SchedulerEvent::Tick, clock(800));
+    let context = context_in_mut(&mut timer.state).unwrap();
+    context.screen_time.long_ms = 1_400;
+    context.screen_time.rest_ms = 2_000;
+    let now = reboot_clock(1_100);
+    let mut timer = restore(&timer, now);
+    let status = timer.status(now);
+    let expected = ScreenTime {
+        mini_ms: 500,
+        long_ms: 1_100,
+        rest_ms: 1_700,
+    };
+    assert_eq!(status.screen_time, expected);
+    assert_eq!(status.enough.used_ms, 800);
+    assert_eq!(status.remaining_ms, Some(600_000 - 500));
+    assert_eq!(timer.snapshot().boot_id, "new-boot");
+    assert_eq!(timer.snapshot().last_clock, now);
 
-        let later = ClockSample {
-            monotonic_ms: now.monotonic_ms + 100,
-            boottime_ms: now.boottime_ms + 100,
-            wall_unix_ms: now.wall_unix_ms + 100,
-        };
-        timer.handle_event(SchedulerEvent::Tick, later);
-        let mut expected = expected;
-        expected.advance(100, false);
-        assert_eq!(timer.status(later).screen_time, expected);
-        assert_eq!(timer.status(later).enough.used_ms, 900);
-    }
+    let later = ClockSample {
+        monotonic_ms: now.monotonic_ms + 100,
+        boottime_ms: now.boottime_ms + 100,
+        wall_unix_ms: now.wall_unix_ms + 100,
+    };
+    timer.handle_event(SchedulerEvent::Tick, later);
+    let mut expected = expected;
+    expected.advance(100, false);
+    assert_eq!(timer.status(later).screen_time, expected);
+    assert_eq!(timer.status(later).enough.used_ms, 900);
 }
 
 #[test]

@@ -26,10 +26,9 @@ v0.3.0:
 - [x] fix: rebuild invalidates the daemon’s executable path
 - [ ] remove old configs
   - [ ] startup?
-  - [ ] strict
 - [ ] remove <reminder> after <n> <other_reminders>
 - [x] remove postpone cmd
-- [ ] remove strict option
+- [x] remove strict option
 - [ ] docs: remove unnecessary things
   - [ ] docs: which coop docs to keep
 - [x] change name to Vimutti

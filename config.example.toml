@@ -68,9 +68,6 @@ missed_break = "show-once"
 behavior = "show" # show is the dependable MVP behavior
 max_delay = "10m"
 
-[startup]
-recover_state = true
-
 [hyprland]
 enabled = true
 submap_fallback = true # enforce blocking through a temporary Hyprland submap

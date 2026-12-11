@@ -276,11 +276,6 @@ pub struct FullscreenConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StartupConfig {
-    pub recover_state: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HyprlandConfig {
     pub enabled: bool,
     #[serde(default)]
@@ -356,7 +351,6 @@ pub struct AppConfig {
     pub content: ContentConfig,
     pub recovery: RecoveryConfig,
     pub fullscreen: FullscreenConfig,
-    pub startup: StartupConfig,
     pub hyprland: HyprlandConfig,
     #[serde(default)]
     pub tray: TrayConfig,

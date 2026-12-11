@@ -7,7 +7,6 @@ use std::{
 
 use nix::unistd::Uid;
 use thiserror::Error;
-use vimutti_core::StartupConfig;
 use vimutti_core::{AppConfig, DurationMs};
 use vimutti_core::{BreakTiming, LongBreakTiming, RestBreakTiming};
 use vimutti_core::{CompletionConfig, CompletionSound};
@@ -192,9 +191,6 @@ pub fn defaults() -> AppConfig {
         fullscreen: FullscreenConfig {
             behavior: FullscreenBehavior::Show,
             max_delay: DurationMs::from_millis(10 * 60 * 1_000),
-        },
-        startup: StartupConfig {
-            recover_state: true,
         },
         hyprland: HyprlandConfig {
             enabled: true,
