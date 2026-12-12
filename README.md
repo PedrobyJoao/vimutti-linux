@@ -174,7 +174,6 @@ immediately.
 
 ### Screen time and idle recovery
 
-Mini, Long, and Rest each have an accumulated screen-time counter.
 While a display is on and the session is unlocked, each counter
 increases one second per second. Reading and watching movies count as
 screen time, whereas keyboard and mouse inactivity do not imply idle.
@@ -265,13 +264,6 @@ break kind:
 manual_resume = true
 sound = "warm-rise"
 ```
-
-The bundled sound choices are `warm-rise`, `soft-bloom`, `deep-halo`,
-and `clean-chime`. You can select the sound and enable manual resume
-under Actions in `vimutti settings`. While the overlay is waiting at
-zero, it captures the confirmation even when normal pointer input is
-set to `controls` or `none`. The selected sound plays when the
-countdown reaches zero with either manual or automatic resume.
 
 ### Tray
 
