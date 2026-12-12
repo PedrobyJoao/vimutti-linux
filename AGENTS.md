@@ -47,7 +47,8 @@ Sound assets: `crates/platform-linux/assets/`.
 - `crates/daemon/src/coop.rs`: daemon-side relay connection
   and synchronized break handling.
 - `crates/relay/src/main.rs`: WebSocket room relay server.
-- `docs/coop.md`: co-op usage and deployment documentation.
+- `docs/coop.md`: co-op usage documentation.
+- `docs/coop-relay.md`: co-op relay deployment and protocol documentation.
 
 ## Development and distribution
 
