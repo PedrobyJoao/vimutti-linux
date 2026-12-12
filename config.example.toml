@@ -57,7 +57,6 @@ content_selector = "focused" # focused | cursor | primary | configured
 fallback = ["focused", "cursor", "primary"]
 layer = "overlay" # overlay | top
 dim_color = "#101418"
-pointer_mode = "block" # block | controls | none
 keyboard_mode = "on-demand" # shortcut inhibition uses exclusive focus while active
 
 [recovery]

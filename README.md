@@ -48,9 +48,6 @@ systemctl --user enable --now vimutti.service
 vimutti status
 ```
 
-Vimutti runs as your user. It does not need root access or access to
-`/dev/input`.
-
 ### NixOS
 
 Add the flake and enable its NixOS module:
@@ -281,14 +278,6 @@ tray does not affect the scheduler or overlays.
 
 ### Pointer and keyboard input
 
-`display.pointer_mode` controls where clicks go during a break:
-
-- `block`: captures clicks across the full overlay. Controls remain
-  clickable. This is the default.
-- `controls`: captures clicks on the content panel and passes
-  background clicks through.
-- `none`: makes the full overlay click-through.
-
 `display.keyboard_mode` accepts `none`, `on-demand`, or `exclusive`.
 The default is `on-demand`. During reminder breaks, shortcut
 inhibition always uses exclusive keyboard focus on the content surface
@@ -321,7 +310,6 @@ For example:
 mode = "configured"
 preferred_monitor = "connector:DP-1"
 fallback = ["focused", "cursor", "primary"]
-pointer_mode = "block"
 keyboard_mode = "on-demand"
 ```
 

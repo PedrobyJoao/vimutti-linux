@@ -14,7 +14,7 @@ use vimutti_core::{ContentConfig, ContentSelector};
 use vimutti_core::{CoopConfig, CoopMode};
 use vimutti_core::{DisplayConfig, DisplayMode};
 use vimutti_core::{HyprlandConfig, LoggingConfig, TrayConfig};
-use vimutti_core::{KeyboardMode, Layer, PointerMode};
+use vimutti_core::{KeyboardMode, Layer};
 use vimutti_core::{MissedBreakPolicy, RecoveryConfig};
 use vimutti_core::{NotificationsConfig, ScheduleConfig};
 use vimutti_core::{PostponeConfig, PostponeRule};
@@ -176,7 +176,6 @@ pub fn defaults() -> AppConfig {
             ],
             layer: Layer::Overlay,
             dim_color: "#101418".into(),
-            pointer_mode: PointerMode::Block,
             keyboard_mode: KeyboardMode::OnDemand,
         },
         content: ContentConfig {

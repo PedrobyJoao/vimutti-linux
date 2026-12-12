@@ -9,9 +9,7 @@ use std::{
 use gtk::{gio, prelude::*};
 use gtk4 as gtk;
 use serde::Deserialize;
-use vimutti_core::{
-    AppConfig, Command, CompletionSound, ContentSelector, DisplayMode, DurationMs, PointerMode,
-};
+use vimutti_core::{AppConfig, Command, CompletionSound, ContentSelector, DisplayMode, DurationMs};
 
 mod configuration;
 mod status;
@@ -75,7 +73,6 @@ struct SettingsWidgets {
     completion_sound: gtk::DropDown,
     display_mode: gtk::DropDown,
     content_selector: gtk::DropDown,
-    pointer_mode: gtk::DropDown,
     show_message: gtk::Switch,
     tray_enabled: gtk::Switch,
 }
@@ -174,7 +171,6 @@ impl SettingsWidgets {
         config.display.mode = display_mode_from_index(self.display_mode.selected());
         config.display.content_selector =
             content_selector_from_index(self.content_selector.selected());
-        config.display.pointer_mode = pointer_mode_from_index(self.pointer_mode.selected());
         config.content.show_message = self.show_message.is_active();
 
         config.tray.enabled = self.tray_enabled.is_active();
@@ -214,9 +210,8 @@ fn build_window(
         completion_sound: action_widgets.3,
         display_mode: desktop_widgets.0,
         content_selector: desktop_widgets.1,
-        pointer_mode: desktop_widgets.2,
-        show_message: desktop_widgets.3,
-        tray_enabled: desktop_widgets.4,
+        show_message: desktop_widgets.2,
+        tray_enabled: desktop_widgets.3,
     };
 
     let stack = gtk::Stack::builder()
@@ -601,13 +596,7 @@ fn actions_page(config: &AppConfig) -> (gtk::ScrolledWindow, ActionPageWidgets) 
     )
 }
 
-type DesktopPageWidgets = (
-    gtk::DropDown,
-    gtk::DropDown,
-    gtk::DropDown,
-    gtk::Switch,
-    gtk::Switch,
-);
+type DesktopPageWidgets = (gtk::DropDown, gtk::DropDown, gtk::Switch, gtk::Switch);
 
 fn desktop_page(config: &AppConfig) -> (gtk::ScrolledWindow, DesktopPageWidgets) {
     let display_mode = gtk::DropDown::from_strings(&[
@@ -634,9 +623,6 @@ fn desktop_page(config: &AppConfig) -> (gtk::ScrolledWindow, DesktopPageWidgets)
         );
     });
 
-    let pointer_mode =
-        gtk::DropDown::from_strings(&["Controls only", "Block all clicks", "Click through"]);
-    pointer_mode.set_selected(pointer_mode_index(config.display.pointer_mode));
     let show_message = gtk::Switch::builder()
         .active(config.content.show_message)
         .valign(gtk::Align::Center)
@@ -650,11 +636,6 @@ fn desktop_page(config: &AppConfig) -> (gtk::ScrolledWindow, DesktopPageWidgets)
                 "Controls monitor",
                 "Used when every monitor is dimmed.",
                 &content_selector,
-            ),
-            settings_row(
-                "Pointer input",
-                "Whether clicks reach applications below.",
-                &pointer_mode,
             ),
             settings_row(
                 "Exercise suggestion",
@@ -689,13 +670,7 @@ fn desktop_page(config: &AppConfig) -> (gtk::ScrolledWindow, DesktopPageWidgets)
 
     (
         settings_page(&[display_group, integration_group, advanced_group]),
-        (
-            display_mode,
-            content_selector,
-            pointer_mode,
-            show_message,
-            tray_enabled,
-        ),
+        (display_mode, content_selector, show_message, tray_enabled),
     )
 }
 
@@ -1351,22 +1326,6 @@ fn content_selector_from_index(value: u32) -> ContentSelector {
         2 => ContentSelector::Primary,
         3 => ContentSelector::Configured,
         _ => ContentSelector::Focused,
-    }
-}
-
-fn pointer_mode_index(value: PointerMode) -> u32 {
-    match value {
-        PointerMode::Controls => 0,
-        PointerMode::Block => 1,
-        PointerMode::None => 2,
-    }
-}
-
-fn pointer_mode_from_index(value: u32) -> PointerMode {
-    match value {
-        0 => PointerMode::Controls,
-        2 => PointerMode::None,
-        _ => PointerMode::Block,
     }
 }
 

@@ -138,14 +138,6 @@ pub enum Layer {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum PointerMode {
-    Controls,
-    Block,
-    None,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
 pub enum KeyboardMode {
     None,
     OnDemand,
@@ -238,7 +230,6 @@ pub struct DisplayConfig {
     pub fallback: Vec<ContentSelector>,
     pub layer: Layer,
     pub dim_color: String,
-    pub pointer_mode: PointerMode,
     pub keyboard_mode: KeyboardMode,
 }
 

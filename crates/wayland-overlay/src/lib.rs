@@ -11,7 +11,7 @@ use gtk4 as gtk;
 use gtk4_layer_shell::{Edge, KeyboardMode as LayerKeyboardMode, Layer as ShellLayer, LayerShell};
 use vimutti_core::{
     Command as CoreCommand, ContentSelector, DisplayMode, KeyboardMode, Layer, OutputInfo,
-    OverlaySettings, OverlaySpec, PointerMode,
+    OverlaySettings, OverlaySpec,
 };
 use vimutti_platform_linux::{HyprlandClient, SELF_EXECUTABLE};
 
@@ -223,19 +223,20 @@ impl OverlayManager {
             LayerKeyboardMode::None
         });
 
-        let (panel, countdown, resume_prompt, postpone) = if content {
+        let (countdown, resume_prompt, postpone) = if content {
             let geometry = monitor.geometry();
             let widgets = build_content(&window, &self.spec, geometry.width(), geometry.height());
-            (Some(widgets.0), Some(widgets.1), Some(widgets.2), widgets.3)
+            (Some(widgets.0), Some(widgets.1), widgets.2)
         } else {
-            (None, None, None, None)
+            (None, None, None)
         };
 
         let postpone_unlocked = Instant::now() >= self.postpone_deadline;
         if let Some(button) = &postpone {
             button.set_sensitive(postpone_unlocked);
         }
-        configure_input_region(&window, panel.as_ref(), self.config.display.pointer_mode);
+        // Keep GTK's full-window input region: controls work, but clicks never
+        // pass through to applications underneath the break.
         window.present();
         configure_shortcut_inhibition(&window, inhibit_shortcuts);
         let mut surface = SurfaceWidgets {
@@ -305,7 +306,7 @@ fn build_content(
     spec: &OverlaySpec,
     monitor_width: i32,
     monitor_height: i32,
-) -> (gtk::Box, gtk::Label, gtk::Label, Option<gtk::Button>) {
+) -> (gtk::Label, gtk::Label, Option<gtk::Button>) {
     let layout = panel_layout(monitor_width, monitor_height);
     let panel = gtk::Box::new(gtk::Orientation::Vertical, 18);
     panel.set_halign(gtk::Align::Center);
@@ -387,7 +388,7 @@ fn build_content(
         .child(&frame)
         .build();
     window.set_child(Some(&scroller));
-    (panel, countdown, resume_prompt, postpone)
+    (countdown, resume_prompt, postpone)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -465,41 +466,6 @@ fn begin_resume(phase: &Cell<ResumePhase>) -> bool {
     true
 }
 
-fn configure_input_region(
-    window: &gtk::ApplicationWindow,
-    panel: Option<&gtk::Box>,
-    mode: PointerMode,
-) {
-    if mode == PointerMode::Block {
-        return;
-    }
-    if mode == PointerMode::Controls
-        && let Some(panel) = panel
-    {
-        let panel = panel.clone();
-        window.connect_realize(move |window| {
-            let Some(surface) = window.surface() else {
-                return;
-            };
-            let window = window.downgrade();
-            let panel = panel.downgrade();
-            surface.connect_layout(move |_, _, _| {
-                let (Some(window), Some(panel)) = (window.upgrade(), panel.upgrade()) else {
-                    return;
-                };
-                set_panel_input_region(&window, &panel);
-            });
-        });
-        return;
-    }
-    window.connect_realize(|window| {
-        if let Some(surface) = window.surface() {
-            let region = gtk::cairo::Region::create();
-            surface.set_input_region(Some(&region));
-        }
-    });
-}
-
 fn configure_shortcut_inhibition(window: &gtk::ApplicationWindow, enabled: bool) {
     if !enabled {
         return;
@@ -522,20 +488,6 @@ fn request_shortcut_inhibition(window: &gtk::ApplicationWindow) {
     };
     toplevel.inhibit_system_shortcuts(None::<&gdk::Event>);
     tracing::info!("requested compositor shortcut inhibition");
-}
-
-fn set_panel_input_region(window: &gtk::ApplicationWindow, panel: &gtk::Box) {
-    let (Some(surface), Some(bounds)) = (window.surface(), panel.compute_bounds(window)) else {
-        return;
-    };
-    let rectangle = gtk::cairo::RectangleInt::new(
-        bounds.x().floor() as i32,
-        bounds.y().floor() as i32,
-        bounds.width().ceil() as i32,
-        bounds.height().ceil() as i32,
-    );
-    let region = gtk::cairo::Region::create_rectangle(&rectangle);
-    surface.set_input_region(Some(&region));
 }
 
 fn invoke_cli(command: &str) {

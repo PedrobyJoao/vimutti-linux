@@ -3,13 +3,10 @@ use std::{cell::RefCell, collections::HashMap, ffi::OsStr, rc::Rc, time::Duratio
 use gtk::{gdk, gio, prelude::*};
 use gtk4 as gtk;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
-use vimutti_core::{EnoughOverlaySpec, OverlaySettings, PointerMode};
+use vimutti_core::{EnoughOverlaySpec, OverlaySettings};
 use vimutti_platform_linux::{LinuxClock, SELF_EXECUTABLE};
 
-use super::{
-    configure_input_region, configure_shortcut_inhibition, format_countdown, install_css,
-    monitor_key,
-};
+use super::{configure_shortcut_inhibition, format_countdown, install_css, monitor_key};
 
 pub fn run_enough(spec: EnoughOverlaySpec, config: OverlaySettings) -> Result<(), String> {
     if std::env::var("XDG_SESSION_TYPE").as_deref() != Ok("wayland") {
@@ -131,7 +128,13 @@ impl EnoughSurfaces {
             window.set_margin(Edge::Top, 20);
             window.set_margin(Edge::Right, 20);
             panel.add_css_class("vimutti-panel-compact");
-            configure_input_region(&window, None, PointerMode::None);
+            // The small reminder popup must not intercept desktop clicks.
+            window.connect_realize(|window| {
+                if let Some(surface) = window.surface() {
+                    let region = gtk::cairo::Region::create();
+                    surface.set_input_region(Some(&region));
+                }
+            });
         } else {
             window.set_anchor(Edge::Bottom, true);
             window.set_anchor(Edge::Left, true);
