@@ -37,16 +37,9 @@ See the [roadmap](roadmap.md) for visibility on features.
 
 ## Install
 
-### Arch Linux
+TODO: published in pkg managers
 
-Once the renamed package is available on the AUR, install it and start
-the user service:
-
-```bash
-yay -S vimutti
-systemctl --user enable --now vimutti.service
-vimutti status
-```
+For now, build from source if not using nix.
 
 ### NixOS
 
