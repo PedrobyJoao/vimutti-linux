@@ -3,7 +3,7 @@
 # For distribution, use the checksummed PKGBUILD and .SRCINFO generated
 # by scripts/build-arch-package.sh and attached to each release.
 pkgname=vimutti
-pkgver=0.2.0 # x-release-please-version
+pkgver=0.3.0 # x-release-please-version
 pkgrel=1
 pkgdesc='Wayland-native break reminder with multi-monitor overlays'
 arch=('x86_64')
