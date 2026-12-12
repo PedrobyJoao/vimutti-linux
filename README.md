@@ -178,13 +178,6 @@ One schedule may not suit both workdays and weekends. Named profiles
 let you override `[schedule.*]` and `[enough]` for selected weekdays
 without duplicating the rest of your configuration:
 
-## Co-op: shared breaks
-
-Co-op lets coworkers in a shared workspace take breaks at the same
-time. One person hosts a schedule, and everyone else joins using an
-invite, so reminders appear together without interrupting someone who
-is still working. See the [co-op guide](docs/coop.md) for setup.
-
 ```toml
 [profiles.work.schedule.mini]
 interval = "20m"
@@ -208,6 +201,13 @@ sat = "weekend"
 sun = "weekend"
 # Sunday uses the top-level settings.
 ```
+
+## Co-op: shared breaks
+
+Co-op lets coworkers in a shared workspace take breaks at the same
+time. One person hosts a schedule, and everyone else joins using an
+invite, so reminders appear together without interrupting someone who
+is still working. See the [co-op guide](docs/coop.md) for setup.
 
 ## Commands
 
