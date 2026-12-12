@@ -37,9 +37,33 @@ See the [roadmap](roadmap.md) for visibility on features.
 
 ## Install
 
-TODO: published in pkg managers
+TODO: publishe in pkg managers
 
 For now, build from source if not using nix.
+
+### Build from source
+
+Install the build dependencies:
+
+```bash
+sudo pacman -S --needed base-devel gtk4 gtk4-layer-shell rust
+cargo build --locked --release
+```
+
+Install the binary and user service:
+
+```bash
+install -Dm755 target/release/vimutti ~/.local/bin/vimutti
+install -Dm644 packaging/systemd/vimutti-local.service \
+  ~/.config/systemd/user/vimutti.service
+install -Dm644 packaging/io.github.PedrobyJoao.vimutti.settings.desktop \
+  ~/.local/share/applications/io.github.PedrobyJoao.vimutti.settings.desktop
+install -Dm644 crates/platform-linux/assets/*.oga -t ~/.local/share/vimutti
+install -Dm644 THIRD_PARTY_NOTICES.md \
+  ~/.local/share/licenses/vimutti/THIRD_PARTY_NOTICES.md
+systemctl --user daemon-reload
+systemctl --user enable --now vimutti.service
+```
 
 ### NixOS
 
@@ -87,22 +111,9 @@ Vimutti works without a configuration file. To change the defaults:
 vimutti settings
 ```
 
-The settings window covers scheduling, break actions, display
-behavior, collaboration, idle recovery, and tray visibility. It
-validates changes before saving and reloads the running daemon.
-Advanced monitor, recovery, message, and logging options remain
-available in TOML. Generate an example only if you don't already have
-a config file:
+Make the changes and save the file.
 
-```bash
-config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/vimutti"
-mkdir -p "$config_dir"
-if [ ! -e "$config_dir/config.toml" ]; then
-  (set -o noclobber; vimutti example-config > "$config_dir/config.toml")
-fi
-${EDITOR:-vi} "$config_dir/config.toml"
-vimutti reload
-```
+Config will be created in `$XDG_CONFIG_HOME/vimutti/config.toml`
 
 Most changes take effect after `vimutti reload`. Restart the service
 after changing `[logging]`:
@@ -110,63 +121,6 @@ after changing `[logging]`:
 ```bash
 systemctl --user restart vimutti.service
 ```
-
-### Weekly profiles
-
-One schedule may not suit both workdays and weekends. Named profiles
-let you override `[schedule.*]` and `[enough]` for selected weekdays
-without duplicating the rest of your configuration:
-
-```toml
-[profiles.work.schedule.mini]
-interval = "20m"
-duration = "30s"
-
-[profiles.work.enough]
-enabled = true
-limit = "8h"
-
-[profiles.weekend.enough]
-enabled = true
-limit = "4h"
-
-[weekly_schedule]
-mon = "work"
-tue = "work"
-wed = "work"
-thu = "work"
-fri = "work"
-sat = "weekend"
-sun = "weekend"
-# Sunday uses the top-level settings.
-```
-
-### Daily configuration lock
-
-By default, reloading applies reminder changes immediately. Locking
-the config, if changed, until the next day is a way of avoiding our
-inner self of just change configs so that we can spend more time on
-the computer.
-
-(Of course there might be a legit reason but here we're optimizing for
-reduction of screen usage strictly)
-
-```toml
-[daily_config_lock]
-enabled = true
-```
-
-The lock covers `[schedule.*]`, `[enough]`, `[profiles.*]`, and
-`[weekly_schedule]`. Edits wait until the next local midnight; Other
-settings retain their usual behavior. Enabling the lock freezes the
-currently accepted rules; first use applies the initial configuration
-immediately.
-
-### Screen time and idle recovery
-
-While a display is on and the session is unlocked, each counter
-increases one second per second. Reading and watching movies count as
-screen time, whereas keyboard and mouse inactivity do not imply idle.
 
 ### Enough timer
 
@@ -197,117 +151,56 @@ expires during sleep, shutdown is requested on resume.
 Local midnight resets usage and clears any active Enough overlay or
 countdown.
 
-### (Hyprland) Shortcut blocking
+### Daily configuration lock
 
-During reminder breaks, Vimutti always requests standard Wayland
-shortcut inhibition while the overlay is active. With
-`hyprland.submap_fallback = true`, the daemon also enters a temporary
-Hyprland `vimutti` submap because layer surfaces do not reliably
-suppress compositor bindings on every Hyprland version. The submap is
-registered at runtime, checked throughout the break, and reset when
-the break or daemon exits.
+By default, reloading applies reminder changes immediately. Locking
+the config, if changed, until the next day is a way of avoiding our
+inner self of just change configs so that we can spend more time on
+the computer.
 
-This blocks normal Hyprland bindings, including the `SUPER+1..9`
-workspace bindings. It does not change or unbind them. If the daemon
-is forcibly killed, its systemd restart resets a stale `vimutti`
-submap. The manual recovery command is
-`hyprctl dispatch submap reset`.
-
-### Postponement
-
-Mini, long, and rest breaks have independent postponement settings:
+(Of course there might be a legit reason but here we're optimizing for
+reduction of screen usage strictly)
 
 ```toml
-[postpone.mini]
-enabled = false
-duration = "2m"
-
-[postpone.long]
-enabled = true
-duration = "10m"
-
-[postpone.rest]
-enabled = true
-duration = "10m"
-```
-
-Each break can be postponed at most once per cycle. The **Postpone
-once** button is omitted when postponement is disabled or already
-used. Otherwise, it stays disabled for the first **5 seconds** after
-the break starts. Other postponement requests are also rejected during
-those 5 seconds. The next break cycle allows postponement again.
-Enough cannot be postponed.
-
-There is no `[strict]` configuration section anymore. Existing
-`[strict]` settings are ignored and removed when Vimutti saves the
-configuration.
-
-### Manual resume
-
-Manual resume keeps the overlay open after the countdown reaches zero.
-Press any key or click the overlay when you return, and the next work
-interval starts from that confirmation. The setting applies to every
-break kind:
-
-```toml
-[completion]
-manual_resume = true
-sound = "warm-rise"
-```
-
-### Tray
-
-The StatusNotifierItem tray is enabled by default:
-
-```toml
-[tray]
+[daily_config_lock]
 enabled = true
 ```
 
-The tray shows the current schedule status and provides manual break,
-postpone, resume-work, and reload actions. It needs a
-StatusNotifierItem host, such as Waybar's `tray` module. Disabling the
-tray does not affect the scheduler or overlays.
+The lock covers `[schedule.*]`, `[enough]`, `[profiles.*]`, and
+`[weekly_schedule]`. Edits wait until the next local midnight; Other
+settings retain their usual behavior. Enabling the lock freezes the
+currently accepted rules; first use applies the initial configuration
+immediately.
 
-### Pointer and keyboard input
+### Weekly profiles
 
-`display.keyboard_mode` accepts `none`, `on-demand`, or `exclusive`.
-The default is `on-demand`. During reminder breaks, shortcut
-inhibition always uses exclusive keyboard focus on the content surface
-while the overlay is visible.
-
-## Monitors
-
-Run `vimutti outputs` to list connected monitors and their stable
-identifiers:
-
-```text
-edid:<make>:<model>:<serial>
-connector:<name>
-```
-
-Use one of these values for `display.mode`:
-
-- `all`: show the full break on every monitor.
-- `focused`: show it on the focused monitor.
-- `cursor`: show it on the monitor containing the cursor.
-- `primary`: use `display.primary_monitor`.
-- `configured`: use `display.preferred_monitor`.
-- `dim-all-content-one`: dim every monitor and put the message and
-  controls on the monitor selected by `display.content_selector`.
-
-For example:
+One schedule may not suit both workdays and weekends. Named profiles
+let you override `[schedule.*]` and `[enough]` for selected weekdays
+without duplicating the rest of your configuration:
 
 ```toml
-[display]
-mode = "configured"
-preferred_monitor = "connector:DP-1"
-fallback = ["focused", "cursor", "primary"]
-keyboard_mode = "on-demand"
-```
+[profiles.work.schedule.mini]
+interval = "20m"
+duration = "30s"
 
-If a configured monitor is unavailable, Vimutti follows the entries in
-`display.fallback`.
+[profiles.work.enough]
+enabled = true
+limit = "8h"
+
+[profiles.weekend.enough]
+enabled = true
+limit = "4h"
+
+[weekly_schedule]
+mon = "work"
+tue = "work"
+wed = "work"
+thu = "work"
+fri = "work"
+sat = "weekend"
+sun = "weekend"
+# Sunday uses the top-level settings.
+```
 
 ## Commands
 
@@ -347,53 +240,12 @@ systemctl --user import-environment \
 systemctl --user restart vimutti.service
 ```
 
-## Development instance
+## FAQ and notes
 
-Use the development launcher to run the working tree alongside an
-installed `vimutti` service:
-
-```bash
-# Terminal 1: build and start the isolated development daemon
-./scripts/vimutti-dev
-
-# Terminal 2: control that daemon
-./scripts/vimutti-dev settings
-./scripts/vimutti-dev mini
-./scripts/vimutti-dev status --json
-```
-
-The launcher builds the debug binary and selects the `vimutti-dev`
-instance. It uses separate configuration, state, IPC, GTK, tray,
-overlay, notification, and Hyprland identities, so the installed
-service does not need to be stopped or restarted. Development settings
-are stored in `~/.config/vimutti-dev/config.toml`.
-
-Production and development break overlays can still appear at the same
-time if both schedules become due.
-
-## Build from source
-
-Install the build dependencies:
-
-```bash
-sudo pacman -S --needed base-devel gtk4 gtk4-layer-shell rust
-cargo build --locked --release
-```
-
-Install the binary and user service:
-
-```bash
-install -Dm755 target/release/vimutti ~/.local/bin/vimutti
-install -Dm644 packaging/systemd/vimutti-local.service \
-  ~/.config/systemd/user/vimutti.service
-install -Dm644 packaging/io.github.PedrobyJoao.vimutti.settings.desktop \
-  ~/.local/share/applications/io.github.PedrobyJoao.vimutti.settings.desktop
-install -Dm644 crates/platform-linux/assets/*.oga -t ~/.local/share/vimutti
-install -Dm644 THIRD_PARTY_NOTICES.md \
-  ~/.local/share/licenses/vimutti/THIRD_PARTY_NOTICES.md
-systemctl --user daemon-reload
-systemctl --user enable --now vimutti.service
-```
+1. While a display is on and the session is unlocked, each counter
+   increases one second per second. Reading and watching movies count
+   as screen time, whereas keyboard and mouse inactivity do not imply
+   idle.
 
 ## License
 
