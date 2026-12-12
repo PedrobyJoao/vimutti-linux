@@ -1,141 +1,66 @@
-# Co-op deployment and protocol
+# Co-op breaks
 
-Co-op deliberately has two small pieces:
+Co-op mode lets one host own the schedule while guests mirror its next
+break, active break, automatic wake grace, and permitted actions. Each
+computer still renders its own native overlay with its own monitor and
+message settings.
 
-- the existing `hyprbreathe` daemon is either a host or a guest;
-- `hyprbreathe-relay` authenticates room connections and forwards bounded JSON
-  WebSocket messages.
+Open `vimutti settings` and select **Collaboration** to host, copy an
+invite, join, leave, and inspect the live room status without using
+the terminal. A Tailscale host can enter a MagicDNS name and port such
+as `lambda-1.example.ts.net:8787`; Vimutti turns it into the relay URL
+automatically. The relay still needs to be running and reachable on
+that address.
 
-The relay never runs a schedule and never decides whether an action is allowed.
-It accepts one host per room, forwards snapshots only from that host, and
-forwards action requests only from guests. The host's normal scheduler validates
-every action. A room disappears when its final connection closes, and its cached
-snapshot is cleared as soon as its host disconnects.
-
-## Run a relay
-
-For a local test:
-
-```bash
-cargo run -p hyprbreathe-relay -- --listen 127.0.0.1:8787
-hyprbreathe coop host --relay ws://127.0.0.1:8787/ws
-```
-
-For a private Tailscale room, listen on the host's Tailscale interface (or on
-`0.0.0.0` with a firewall rule restricted to `tailscale0`) and use the host's
-MagicDNS name in the relay URL:
+Start the relay on a server (or use a relay you trust), then create a
+room:
 
 ```bash
-hyprbreathe-relay --listen 0.0.0.0:8787
-hyprbreathe coop host --relay ws://my-host.my-tailnet.ts.net:8787/ws
+vimutti coop host --relay wss://breaks.example.net/ws
 ```
 
-Prefer the MagicDNS name over a copied `100.x.y.z` address when a machine is
-shared between tailnets. Tailscale can present that same machine under different
-IPv4 addresses to its owner and to a shared user, while the MagicDNS name maps to
-the correct address for each person. The invite is a `hyprbreathe` CLI value, not a
-web page: the guest must run `hyprbreathe coop join '<complete invite>'` rather than
-opening it in a browser.
+Send the printed invite to your friend. They join by quoting the
+complete value:
 
-Plain `ws://` exposes the room token to the network. Use it only on localhost or
-another trusted, encrypted network. For internet use, keep the process bound to
-localhost and put a TLS reverse proxy in front of it. For example, a Caddy site
-can proxy WebSockets without relay-specific headers:
-
-```caddyfile
-breaks.example.net {
-  reverse_proxy 127.0.0.1:8787
-}
+```bash
+vimutti coop join 'wss://breaks.example.net/ws#vimutti=<room-token>'
+vimutti coop status
 ```
 
-Then use `wss://breaks.example.net/ws` as the relay URL. The relay accepts any
-request path, so a proxy can dedicate `/ws` or an entire hostname to it.
+Invites using the old `#hyprbreathe=` format no longer work. Ask the
+host for a new Vimutti invite.
 
-On NixOS, the flake module can run the isolated relay service:
+When using Tailscale, use the host's MagicDNS name in the relay URL
+rather than its numeric `100.x.y.z` address. A machine shared between
+tailnets can appear under different Tailscale IPv4 addresses to its
+owner and guest; MagicDNS maps the same hostname correctly for both.
+The invite is consumed by `vimutti coop join` and will not join a room
+when opened in a browser.
 
-```nix
-{
-  services.hyprbreathe-relay = {
-    enable = true;
-    listen = "127.0.0.1:8787";
-    maxRoomSize = 8;
-    maxRooms = 256;
-  };
-}
-```
+The host remains authoritative for anything that coordinates the room:
+cadence, break duration and kind, automatic wake grace, postponement
+rules, manual resume, and notification enablement and lead times. A
+guest's postpone or manual-break command is sent to the host, and the
+resulting host snapshot is mirrored back. If manual resume is enabled
+by the host, a key press or click from any participant resumes the
+room after the countdown reaches zero. Postponement unlocks five
+seconds after the host's break start, if enabled and not already used
+in that cycle. Shortcut blocking is always requested locally during
+reminder breaks.
 
-The service uses a dynamic user and filesystem hardening. It intentionally does
-not open a firewall port or terminate TLS.
+Presentation stays local: each participant keeps their own monitor
+selection, display mode, pointer behavior, messages, completion sound,
+and tray preference. Both systems should have normal network time
+synchronization enabled because scheduled starts use absolute
+timestamps. If snapshots stop for 10 seconds, the guest starts a fresh
+local schedule; reconnecting adopts the host again. Leave at any time
+with `vimutti coop leave`.
 
-## Room lifecycle
-
-The host creates a random UUID room token and persists its mode, relay
-URL, and token in `~/.config/hyprbreathe/config.toml`, which hyprbreathe writes with mode
-`0600`. The printed invite has this form:
-
-```text
-wss://breaks.example.net/ws#hyprbreathe=0123456789abcdef0123456789abcdef
-```
-
-URL fragments are not included in HTTP or WebSocket requests. The joining daemon
-separates the fragment and sends the token as `Authorization: Bearer ...` during
-the WebSocket upgrade. Reverse-proxy access logs therefore do not normally
-contain the room token. Avoid putting full invites in shell history, screenshots,
-or public chat.
-
-Run `hyprbreathe coop host` again to make a new token and invalidate the previous room
-from that host. `hyprbreathe coop leave` clears the relay URL and token and resets a
-fresh local schedule.
-
-The same lifecycle is available under the **Collaboration** tab in
-`hyprbreathe settings`. The host form accepts either a complete WebSocket URL or a
-Tailscale MagicDNS name with a port, and the join form accepts the complete
-invite. Hosting creates a new token, so clicking it again rotates the room just
-like the CLI command.
-
-`hyprbreathe coop host` waits until the host is connected before printing its final
-status. `hyprbreathe coop join` waits for the first authoritative host snapshot, so a
-successful return means `connected`, `host_present`, and `following_host` are all
-true. A timeout only stops the CLI wait; the daemon keeps reconnecting in the
-background and `hyprbreathe coop status` shows its latest state and error.
-
-## Synchronization and failure behavior
-
-The host publishes at most one regular snapshot per second and immediately after
-local or guest-requested actions. A working snapshot includes the next break's
-absolute Unix start time, duration, type, stable due ID, strict/manual-resume
-policy, and notification policy. That lets both schedulers start the same
-session locally without waiting for a round trip at the deadline.
-Active-break and automatic wake-grace snapshots let a guest join
-midway through a room.
-
-The host owns settings that must agree across participants: cadence,
-break duration and kind, automatic wake grace, strict/postpone
-rules, manual resume, and notification enablement and lead times.
-Manual-resume input from any participant is validated by the host and
-completes the break for the room. Guests use their own display,
-content, pointer, sound, tray, and monitor configuration.
-They do not run idle, lock, or suspend transitions while following the host.
-Native WebSocket ping frames keep the one connection alive, and reconnects use
-bounded exponential backoff. The client rejects stale revisions and messages
-larger than 128 KiB.
-
-When the configured `coop.disconnect_grace` elapses without a snapshot (10
-seconds by default), a guest discards the mirrored state and begins a fresh local
-schedule. This avoids leaving the user with a frozen or overdue remote break.
-If the host later returns, the next valid snapshot becomes authoritative again.
-
-Absolute deadlines assume both computers have ordinary NTP-style clock
-synchronization. Network and scheduler tick jitter mean the overlays are not a
-hard real-time barrier, but under normal clocks they begin within the local
-250 ms scheduler tick rather than one relay round trip apart.
-
-## Resource model
-
-When co-op is off, no network task or connection is created. Enabling it adds one
-Tokio task, one WebSocket, bounded event and action buffers, and a latest-value
-snapshot channel. The standalone relay uses one task and small outbound queue per
-connection, stores only one snapshot per live room, and caps rooms at 8
-connections by default (configurable from 2 to 64). It has no GTK, Wayland,
-database, or account-system dependency. Guests cannot create empty rooms, and
-the relay also caps simultaneously live rooms at 256 by default.
+The relay has no database, accounts, schedule engine, or desktop
+dependencies. It retains only the latest snapshot while a host is
+connected. Room tokens are sent in the WebSocket `Authorization`
+header rather than the request URL; the invite keeps the token in its
+URL fragment. Anyone holding an invite can enter that room, so share
+it as a secret and create a new room to rotate it. See
+[Co-op deployment and protocol](coop-relay.md) for relay setup and
+operational details.

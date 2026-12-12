@@ -1,13 +1,13 @@
 [package]
-name = "hyprbreathe-platform-linux"
+name = "vimutti-platform-linux"
 version = "0.2.0"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-hyprbreathe-core = { path = "../core" }
-hyprbreathe-scheduler = { path = "../scheduler" }
+vimutti-core = { path = "../core" }
+vimutti-scheduler = { path = "../scheduler" }
 futures-util.workspace = true
 nix.workspace = true
 serde.workspace = true
@@ -20,5 +20,5 @@ wayland-protocols.workspace = true
 zbus.workspace = true
 
 [dev-dependencies]
-hyprbreathe-config = { path = "../config" }
+vimutti-config = { path = "../config" }
 tempfile.workspace = true

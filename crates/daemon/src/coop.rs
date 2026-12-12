@@ -2,10 +2,6 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use futures_util::{SinkExt, StreamExt};
-use hyprbreathe_coop::{
-    ClientMessage, CoopAction, CoopRole, CoopSnapshot, Invite, PROTOCOL_VERSION, ServerMessage,
-};
-use hyprbreathe_core::{CoopConfig, CoopMode};
 use serde_json::json;
 use tokio::{
     sync::{mpsc, watch},
@@ -17,6 +13,10 @@ use tokio_tungstenite::{
     tungstenite::{Message, client::IntoClientRequest, http::HeaderValue},
 };
 use uuid::Uuid;
+use vimutti_coop::{
+    ClientMessage, CoopAction, CoopRole, CoopSnapshot, Invite, PROTOCOL_VERSION, ServerMessage,
+};
+use vimutti_core::{CoopConfig, CoopMode};
 
 const MAX_MESSAGE_BYTES: usize = 128 * 1024;
 

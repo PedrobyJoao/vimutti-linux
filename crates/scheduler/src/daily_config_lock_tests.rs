@@ -21,7 +21,7 @@ fn clock(day: u32, ms: u64) -> ClockSample {
 }
 
 fn scheduler(enabled: bool) -> Scheduler {
-    let mut config = hyprbreathe_config::defaults();
+    let mut config = vimutti_config::defaults();
     config.daily_config_lock.enabled = enabled;
     start(config, clock(0, NOON))
 }
@@ -85,7 +85,6 @@ fn only_schedule_and_enough_wait_for_local_midnight() {
     let mut timer = scheduler(true);
     let original = timer.config.clone();
     let mut config = edited(&original);
-    config.strict.mode = StrictMode::Entire;
     config.postpone.mini.enabled = false;
     config.completion.manual_resume = true;
     config.notifications.enabled = false;
@@ -93,7 +92,6 @@ fn only_schedule_and_enough_wait_for_local_midnight() {
     config.recovery.wake_grace = DurationMs(7_000);
     timer.replace_config(config.clone(), clock(0, NOON));
     assert_rules(&timer, &original);
-    assert_eq!(timer.config.strict, config.strict);
     assert_eq!(timer.config.postpone, config.postpone);
     assert_eq!(timer.config.completion, config.completion);
     assert_eq!(timer.config.notifications, config.notifications);
@@ -166,23 +164,20 @@ fn enabling_freezes_current_rules_and_disabling_waits() {
 }
 
 #[test]
-fn restarts_and_reboots_preserve_the_lock_without_break_recovery() {
-    for recover in [false, true] {
-        for boot in ["boot", "new-boot"] {
-            let timer = scheduler(true);
-            let original = timer.config.clone();
-            // Startup must not bypass the lock with new edits.
-            let mut config = edited(&original);
-            config.daily_config_lock.enabled = false;
-            config.startup.recover_state = recover;
-            let now = clock(0, NOON + 1);
-            let mut timer = load(&timer, config.clone(), boot, now);
-            assert_rules(&timer, &original);
-            assert!(timer.has_pending_config());
-            timer = load(&timer, config.clone(), boot, clock(1, 1));
-            assert_rules(&timer, &config);
-            assert!(!timer.has_pending_config());
-        }
+fn restarts_and_reboots_preserve_the_lock() {
+    for boot in ["boot", "new-boot"] {
+        let timer = scheduler(true);
+        let original = timer.config.clone();
+        // Startup must not bypass the lock with new edits.
+        let mut config = edited(&original);
+        config.daily_config_lock.enabled = false;
+        let now = clock(0, NOON + 1);
+        let mut timer = load(&timer, config.clone(), boot, now);
+        assert_rules(&timer, &original);
+        assert!(timer.has_pending_config());
+        timer = load(&timer, config.clone(), boot, clock(1, 1));
+        assert_rules(&timer, &config);
+        assert!(!timer.has_pending_config());
     }
 }
 
@@ -251,7 +246,7 @@ fn backwards_date_does_not_activate_pending_rules() {
 
 #[test]
 fn enough_stays_enforced_until_midnight_and_then_resets() {
-    let mut config = hyprbreathe_config::defaults();
+    let mut config = vimutti_config::defaults();
     config.daily_config_lock.enabled = true;
     config.enough.enabled = true;
     config.enough.limit = DurationMs(1_000);

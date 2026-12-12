@@ -20,9 +20,13 @@ if ! git rev-parse --verify --quiet "${release_tag}^{commit}" >/dev/null; then
 	echo "release tag $release_tag is not available locally" >&2
 	exit 1
 fi
+if ! git cat-file -e "$release_tag:packaging/systemd/vimutti.service" 2>/dev/null; then
+	echo "release tag $release_tag does not contain the Vimutti packaging" >&2
+	exit 1
+fi
 
 mkdir -p "$dist"
-archive="$dist/hyprbreathe-$pkgver.tar.gz"
-git archive --format=tar --prefix="hyprbreathe-$pkgver/" "$release_tag" \
+archive="$dist/vimutti-$pkgver.tar.gz"
+git archive --format=tar --prefix="vimutti-$pkgver/" "$release_tag" \
 	| gzip -n -9 >"$archive"
 printf '%s\n' "$archive"

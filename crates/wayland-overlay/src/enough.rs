@@ -3,19 +3,16 @@ use std::{cell::RefCell, collections::HashMap, ffi::OsStr, rc::Rc, time::Duratio
 use gtk::{gdk, gio, prelude::*};
 use gtk4 as gtk;
 use gtk4_layer_shell::{Edge, KeyboardMode, Layer, LayerShell};
-use hyprbreathe_core::{AppConfig, EnoughOverlaySpec, PointerMode};
-use hyprbreathe_platform_linux::LinuxClock;
+use vimutti_core::{EnoughOverlaySpec, OverlaySettings};
+use vimutti_platform_linux::{LinuxClock, SELF_EXECUTABLE};
 
-use super::{
-    configure_input_region, configure_shortcut_inhibition, format_countdown, install_css,
-    monitor_key,
-};
+use super::{configure_shortcut_inhibition, format_countdown, install_css, monitor_key};
 
-pub fn run_enough(spec: EnoughOverlaySpec, config: AppConfig) -> Result<(), String> {
+pub fn run_enough(spec: EnoughOverlaySpec, config: OverlaySettings) -> Result<(), String> {
     if std::env::var("XDG_SESSION_TYPE").as_deref() != Ok("wayland") {
         return Err("Enough requires a Wayland session".into());
     }
-    let instance = hyprbreathe_config::RuntimeInstance::current();
+    let instance = vimutti_config::RuntimeInstance::current();
     let application = gtk::Application::builder()
         .application_id(instance.overlay_application_id())
         .flags(gio::ApplicationFlags::NON_UNIQUE)
@@ -100,7 +97,7 @@ impl EnoughSurfaces {
             .decorated(false)
             .deletable(false)
             .build();
-        window.add_css_class("hyprbreathe-overlay");
+        window.add_css_class("vimutti-overlay");
         window.init_layer_shell();
         window.set_namespace(Some(self.namespace));
         window.set_monitor(Some(monitor));
@@ -114,13 +111,13 @@ impl EnoughSurfaces {
             KeyboardMode::Exclusive
         });
         let panel = gtk::Box::new(gtk::Orientation::Vertical, 18);
-        panel.add_css_class("hyprbreathe-panel");
+        panel.add_css_class("vimutti-panel");
         let title = gtk::Label::new(Some(if popup {
             "Time to finish"
         } else {
             "Enough for today"
         }));
-        title.add_css_class("hyprbreathe-title");
+        title.add_css_class("vimutti-title");
         panel.append(&title);
         let label = gtk::Label::new(None);
         label.set_wrap(true);
@@ -130,8 +127,14 @@ impl EnoughSurfaces {
         if popup {
             window.set_margin(Edge::Top, 20);
             window.set_margin(Edge::Right, 20);
-            panel.add_css_class("hyprbreathe-panel-compact");
-            configure_input_region(&window, None, PointerMode::None);
+            panel.add_css_class("vimutti-panel-compact");
+            // The small reminder popup must not intercept desktop clicks.
+            window.connect_realize(|window| {
+                if let Some(surface) = window.surface() {
+                    let region = gtk::cairo::Region::create();
+                    surface.set_input_region(Some(&region));
+                }
+            });
         } else {
             window.set_anchor(Edge::Bottom, true);
             window.set_anchor(Edge::Left, true);
@@ -144,7 +147,7 @@ impl EnoughSurfaces {
                 self.spec.poweroff_countdown,
             ));
             let button = gtk::Button::with_label("Let me close my apps");
-            button.add_css_class("hyprbreathe-action");
+            button.add_css_class("vimutti-action");
             let id = self.spec.session_id.to_string();
             let label = label.clone();
             button.connect_clicked(move |button| {
@@ -191,20 +194,14 @@ impl EnoughSurfaces {
 }
 
 fn acknowledge(button: &gtk::Button, label: &gtk::Label, id: &str) {
-    let result = std::env::current_exe()
-        .map_err(|e| e.to_string())
-        .and_then(|executable| {
-            gio::Subprocess::newv(
-                &[
-                    executable.as_os_str(),
-                    OsStr::new("acknowledge-enough"),
-                    OsStr::new(id),
-                ],
-                gio::SubprocessFlags::STDOUT_SILENCE | gio::SubprocessFlags::STDERR_SILENCE,
-            )
-            .map_err(|e| e.to_string())
-        });
-    let process = match result {
+    let process = match gio::Subprocess::newv(
+        &[
+            OsStr::new(SELF_EXECUTABLE),
+            OsStr::new("acknowledge-enough"),
+            OsStr::new(id),
+        ],
+        gio::SubprocessFlags::STDOUT_SILENCE | gio::SubprocessFlags::STDERR_SILENCE,
+    ) {
         Ok(process) => process,
         Err(error) => {
             label.set_text(&format!("Acknowledgment failed: {error}"));

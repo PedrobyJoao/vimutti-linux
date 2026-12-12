@@ -4,10 +4,10 @@ set -euo pipefail
 release_tag="${1:?release tag is required}"
 source_archive="${2:?source archive is required}"
 archdist="${3:-dist/arch}"
-pkgname="hyprbreathe"
+pkgname="vimutti"
 pkgver="${release_tag#v}"
 pkgrel="1"
-repo_url="https://github.com/PedrobyJoao/hyprbreathe"
+repo_url="https://github.com/PedrobyJoao/vimutti-linux"
 archive_name="$pkgname-$pkgver.tar.gz"
 
 for tool in makepkg sha256sum; do
@@ -76,19 +76,19 @@ check() {
 
 package() {
   cd "\$pkgname-\$pkgver"
-  install -Dm755 "\$srcdir/target/release/hyprbreathe" "\$pkgdir/usr/bin/hyprbreathe"
-  install -dm755 "\$pkgdir/usr/share/hyprbreathe"
-  install -m644 crates/platform-linux/assets/*.oga "\$pkgdir/usr/share/hyprbreathe/"
-  install -Dm644 packaging/systemd/hyprbreathe.service \
-    "\$pkgdir/usr/lib/systemd/user/hyprbreathe.service"
-  install -Dm644 packaging/io.github.PedrobyJoao.hyprbreathe.settings.desktop \
-    "\$pkgdir/usr/share/applications/io.github.PedrobyJoao.hyprbreathe.settings.desktop"
+  install -Dm755 "\$srcdir/target/release/vimutti" "\$pkgdir/usr/bin/vimutti"
+  install -dm755 "\$pkgdir/usr/share/vimutti"
+  install -m644 crates/platform-linux/assets/*.oga "\$pkgdir/usr/share/vimutti/"
+  install -Dm644 packaging/systemd/vimutti.service \
+    "\$pkgdir/usr/lib/systemd/user/vimutti.service"
+  install -Dm644 packaging/io.github.PedrobyJoao.vimutti.settings.desktop \
+    "\$pkgdir/usr/share/applications/io.github.PedrobyJoao.vimutti.settings.desktop"
   install -Dm644 config.example.toml \
-    "\$pkgdir/usr/share/doc/hyprbreathe/config.example.toml"
-  install -Dm644 README.md "\$pkgdir/usr/share/doc/hyprbreathe/README.md"
-  install -Dm644 LICENSE "\$pkgdir/usr/share/licenses/hyprbreathe/LICENSE"
+    "\$pkgdir/usr/share/doc/vimutti/config.example.toml"
+  install -Dm644 README.md "\$pkgdir/usr/share/doc/vimutti/README.md"
+  install -Dm644 LICENSE "\$pkgdir/usr/share/licenses/vimutti/LICENSE"
   install -Dm644 THIRD_PARTY_NOTICES.md \
-    "\$pkgdir/usr/share/licenses/hyprbreathe/THIRD_PARTY_NOTICES.md"
+    "\$pkgdir/usr/share/licenses/vimutti/THIRD_PARTY_NOTICES.md"
 }
 PKGBUILD
 

@@ -1,6 +1,6 @@
-use hyprbreathe_core::{BreakKind, Command};
 use ksni::{Status, ToolTip, TrayMethods, menu::StandardItem};
 use tokio::sync::mpsc::UnboundedSender;
+use vimutti_core::{BreakKind, Command};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrayAction {
@@ -44,18 +44,24 @@ impl TrayState {
 }
 
 pub struct TrayController {
-    handle: Option<ksni::Handle<HyprbreatheTray>>,
+    handle: Option<ksni::Handle<StatusNotifierTray>>,
     sender: UnboundedSender<TrayAction>,
-    name: String,
+    id: String,
+    display_name: String,
     last_state: Option<TrayState>,
 }
 
 impl TrayController {
-    pub fn new(sender: UnboundedSender<TrayAction>, name: impl Into<String>) -> Self {
+    pub fn new(
+        sender: UnboundedSender<TrayAction>,
+        id: impl Into<String>,
+        display_name: impl Into<String>,
+    ) -> Self {
         Self {
             handle: None,
             sender,
-            name: name.into(),
+            id: id.into(),
+            display_name: display_name.into(),
             last_state: None,
         }
     }
@@ -74,10 +80,11 @@ impl TrayController {
         }
 
         if self.handle.is_none() {
-            let tray = HyprbreatheTray {
+            let tray = StatusNotifierTray {
                 state: state.clone(),
                 sender: self.sender.clone(),
-                name: self.name.clone(),
+                id: self.id.clone(),
+                display_name: self.display_name.clone(),
             };
             self.handle = Some(tray.assume_sni_available(true).spawn().await?);
             self.last_state = Some(state);
@@ -95,7 +102,7 @@ impl TrayController {
         if let Some(handle) = &self.handle {
             let next = state.clone();
             if handle
-                .update(move |tray: &mut HyprbreatheTray| tray.state = next)
+                .update(move |tray: &mut StatusNotifierTray| tray.state = next)
                 .await
                 .is_none()
             {
@@ -112,13 +119,14 @@ impl TrayController {
     }
 }
 
-struct HyprbreatheTray {
+struct StatusNotifierTray {
     state: TrayState,
     sender: UnboundedSender<TrayAction>,
-    name: String,
+    id: String,
+    display_name: String,
 }
 
-impl HyprbreatheTray {
+impl StatusNotifierTray {
     fn command_item(&self, label: &str, command: Command, enabled: bool) -> ksni::MenuItem<Self> {
         let sender = self.sender.clone();
         StandardItem {
@@ -133,15 +141,15 @@ impl HyprbreatheTray {
     }
 }
 
-impl ksni::Tray for HyprbreatheTray {
+impl ksni::Tray for StatusNotifierTray {
     const MENU_ON_ACTIVATE: bool = true;
 
     fn id(&self) -> String {
-        self.name.clone()
+        self.id.clone()
     }
 
     fn title(&self) -> String {
-        format!("{}: {}", self.name, self.state.status_text())
+        format!("{}: {}", self.display_name, self.state.status_text())
     }
 
     fn icon_name(&self) -> String {
@@ -166,7 +174,7 @@ impl ksni::Tray for HyprbreatheTray {
     fn tool_tip(&self) -> ToolTip {
         ToolTip {
             icon_name: self.icon_name(),
-            title: self.name.clone(),
+            title: self.display_name.clone(),
             description: self.state.status_text(),
             ..Default::default()
         }
@@ -179,7 +187,7 @@ impl ksni::Tray for HyprbreatheTray {
         let enabled = self.state.can_postpone;
         vec![
             StandardItem {
-                label: format!("{}: {}", self.name, self.state.status_text()),
+                label: format!("{}: {}", self.display_name, self.state.status_text()),
                 enabled: false,
                 ..Default::default()
             }
@@ -270,7 +278,7 @@ mod tests {
     #[tokio::test]
     async fn settings_menu_item_sends_open_action() {
         let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
-        let mut tray = HyprbreatheTray {
+        let mut tray = StatusNotifierTray {
             state: TrayState {
                 paused: false,
                 active_kind: None,
@@ -279,7 +287,8 @@ mod tests {
                 can_postpone: false,
             },
             sender,
-            name: "hyprbreathe-dev".into(),
+            id: "vimutti-dev".into(),
+            display_name: "Vimutti (development)".into(),
         };
         let menu = ksni::Tray::menu(&tray);
         let ksni::MenuItem::Standard(item) = menu.into_iter().last().unwrap() else {
@@ -292,7 +301,7 @@ mod tests {
     #[tokio::test]
     async fn completed_break_menu_item_sends_resume_break() {
         let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
-        let mut tray = HyprbreatheTray {
+        let mut tray = StatusNotifierTray {
             state: TrayState {
                 paused: false,
                 active_kind: Some(BreakKind::Long),
@@ -301,7 +310,8 @@ mod tests {
                 can_postpone: false,
             },
             sender,
-            name: "hyprbreathe-dev".into(),
+            id: "vimutti-dev".into(),
+            display_name: "Vimutti (development)".into(),
         };
         let menu = ksni::Tray::menu(&tray);
         let ksni::MenuItem::Standard(item) = menu.into_iter().nth(6).unwrap() else {

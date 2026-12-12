@@ -17,7 +17,7 @@ fn scheduler() -> Scheduler {
 }
 
 fn scheduler_at(now: ClockSample) -> Scheduler {
-    let mut config = hyprbreathe_config::defaults();
+    let mut config = vimutti_config::defaults();
     config.enough.enabled = true;
     config.enough.limit = DurationMs(1_000);
     config.enough.poweroff_countdown = DurationMs(200);
@@ -49,12 +49,72 @@ fn restore_at(timer: &Scheduler, now: ClockSample, boot: &str) -> Scheduler {
 }
 
 #[test]
-fn disabled_enough_does_not_accumulate_or_trigger() {
+fn disabled_enough_tracks_usage_without_enforcing_a_limit() {
     let mut scheduler = scheduler();
     scheduler.config.enough.enabled = false;
     scheduler.handle_event(SchedulerEvent::Tick, clock(1_000));
-    assert_eq!(scheduler.enough.used_ms, 0);
+    assert_eq!(scheduler.enough.used_ms, 1_000);
     assert!(scheduler.enough.session.is_none());
+    let status = scheduler.status(clock(1_000));
+    assert_eq!(status.daily_remaining_ms, None);
+}
+
+#[test]
+fn guest_snapshots_and_disconnect_do_not_lose_daily_usage() {
+    let mut config = vimutti_config::defaults();
+    config.schedule.mini.duration = DurationMs(100);
+    let boot = "host".into();
+    let mut host = Scheduler::new(config, boot, clock(0), "test".into());
+    let mut guest = scheduler();
+    let host_id = uuid::Uuid::nil();
+    let (snapshot, _) = host.coop_snapshot(host_id, 1, clock(0));
+    guest.adopt_coop_snapshot(&snapshot, clock(0));
+    for ms in [100, 300, 500, 700] {
+        guest.handle_event(SchedulerEvent::Tick, clock(ms));
+        guest.adopt_coop_snapshot(&snapshot, clock(ms + 50));
+    }
+    guest.handle_event(SchedulerEvent::Tick, clock(800));
+    assert_eq!(guest.enough.used_ms, 800);
+
+    host.handle_command(&Command::Mini, clock(800)).unwrap();
+    let (snapshot, _) = host.coop_snapshot(host_id, 2, clock(800));
+    guest.adopt_coop_snapshot(&snapshot, clock(800));
+    guest.handle_event(SchedulerEvent::Tick, clock(850));
+    host.handle_event(SchedulerEvent::Tick, clock(900));
+    let (snapshot, _) = host.coop_snapshot(host_id, 3, clock(900));
+    guest.adopt_coop_snapshot(&snapshot, clock(900));
+    assert_eq!(guest.enough.used_ms, 800);
+    guest.handle_event(SchedulerEvent::Tick, clock(950));
+    guest.reset_after_coop_disconnect(clock(1_000));
+    assert_eq!(guest.enough.used_ms, 900);
+    let status = guest.status(clock(1_000));
+    assert_eq!(status.daily_remaining_ms, Some(100));
+}
+
+#[test]
+fn guest_enough_survives_snapshots_until_midnight() {
+    let config = vimutti_config::defaults();
+    let boot = "host".into();
+    let mut host = Scheduler::new(config, boot, clock(0), "test".into());
+    host.handle_command(&Command::Mini, clock(1_100)).unwrap();
+    let host_id = uuid::Uuid::nil();
+    let (snapshot, _) = host.coop_snapshot(host_id, 1, clock(1_100));
+    let mut guest = scheduler();
+    guest.handle_event(SchedulerEvent::Tick, clock(1_000));
+    let session_id = guest.enough.session.as_ref().unwrap().id;
+    assert!(
+        guest
+            .adopt_coop_snapshot(&snapshot, clock(1_100))
+            .is_empty()
+    );
+    assert_eq!(guest.status(clock(1_100)).state, "enough");
+    assert!(guest.active_break().is_none());
+
+    let midnight = clock(next_midnight_elapsed());
+    let effects = guest.adopt_coop_snapshot(&snapshot, midnight);
+    assert!(effects.contains(&Effect::StopOverlay { session_id }));
+    assert!(guest.enough.session.is_none());
+    assert_eq!(guest.enough.used_ms, 0);
 }
 
 #[test]
@@ -158,7 +218,6 @@ fn daemon_restart_preserves_usage_prompt_and_started_deadline() {
     let mut scheduler = restore(&scheduler, 600, "boot");
     assert_eq!(scheduler.enough.used_ms, 600);
     scheduler.handle_event(SchedulerEvent::Tick, clock(1_000));
-    scheduler.config.startup.recover_state = false;
     let mut scheduler = restore(&scheduler, 1_100, "boot");
     assert!(matches!(scheduler.startup_effects(clock(1_100)).as_slice(),
         [Effect::StartEnoughOverlay(spec)]
@@ -193,10 +252,6 @@ fn daemon_restart_preserves_usage_prompt_and_started_deadline() {
 fn enough_accounting_is_independent_of_break_recovery() {
     let mut scheduler = scheduler();
     scheduler.handle_event(SchedulerEvent::Tick, clock(400));
-    scheduler.config.startup.recover_state = false;
-    assert_eq!(restore(&scheduler, 600, "boot").enough.used_ms, 600);
-
-    scheduler.config.startup.recover_state = true;
     scheduler.config.recovery.missed_break = MissedBreakPolicy::Reset;
     scheduler.config.schedule.mini.interval = DurationMs(500);
     scheduler.handle_event(SchedulerEvent::Tick, clock(400));

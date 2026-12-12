@@ -1,7 +1,11 @@
-use std::{fmt, str::FromStr, time::Duration};
+use std::{collections::BTreeMap, fmt, str::FromStr, time::Duration};
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use uuid::Uuid;
+
+mod profiles;
+pub use profiles::{EnoughOverride, ReminderProfile};
+pub use profiles::{ScheduleOverride, TimingOverride, Weekday};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub struct DurationMs(pub u64);
@@ -95,12 +99,14 @@ impl fmt::Display for BreakKind {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum StrictMode {
-    Off,
-    Delay,
-    Entire,
+/// Time until each reminder, in milliseconds of further screen use.
+/// Unknown tiers (for example, on a co-op guest) are null.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReminderCountdowns {
+    pub mini_ms: Option<u64>,
+    pub long_ms: Option<u64>,
+    pub rest_ms: Option<u64>,
+    pub next_kind: BreakKind,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,14 +134,6 @@ pub enum ContentSelector {
 pub enum Layer {
     Overlay,
     Top,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum PointerMode {
-    Controls,
-    Block,
-    None,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -223,14 +221,6 @@ pub struct PostponeConfig {
     pub rest: PostponeRule,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StrictConfig {
-    pub mode: StrictMode,
-    pub allow_postpone_during_lockout: bool,
-    #[serde(default)]
-    pub inhibit_shortcuts: bool,
-}
-
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DisplayConfig {
     pub mode: DisplayMode,
@@ -240,7 +230,6 @@ pub struct DisplayConfig {
     pub fallback: Vec<ContentSelector>,
     pub layer: Layer,
     pub dim_color: String,
-    pub pointer_mode: PointerMode,
     pub keyboard_mode: KeyboardMode,
 }
 
@@ -261,25 +250,6 @@ pub enum MissedBreakPolicy {
 pub struct RecoveryConfig {
     pub wake_grace: DurationMs,
     pub missed_break: MissedBreakPolicy,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum FullscreenBehavior {
-    Show,
-    NotifyOnly,
-    Postpone,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FullscreenConfig {
-    pub behavior: FullscreenBehavior,
-    pub max_delay: DurationMs,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StartupConfig {
-    pub recover_state: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -344,18 +314,19 @@ pub struct AppConfig {
     #[serde(default)]
     pub daily_config_lock: DailyConfigLockConfig,
     pub schedule: ScheduleConfig,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub profiles: BTreeMap<String, ReminderProfile>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub weekly_schedule: BTreeMap<Weekday, String>,
     #[serde(default)]
     pub enough: EnoughConfig,
     #[serde(default)]
     pub completion: CompletionConfig,
     pub notifications: NotificationsConfig,
     pub postpone: PostponeConfig,
-    pub strict: StrictConfig,
     pub display: DisplayConfig,
     pub content: ContentConfig,
     pub recovery: RecoveryConfig,
-    pub fullscreen: FullscreenConfig,
-    pub startup: StartupConfig,
     pub hyprland: HyprlandConfig,
     #[serde(default)]
     pub tray: TrayConfig,
@@ -537,16 +508,32 @@ pub struct Response {
     pub data: Option<serde_json::Value>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ConfigurationStatus {
+    pub reload_error: Option<String>,
+    pub pending: bool,
+}
+
+impl ConfigurationStatus {
+    pub fn notice(&self) -> Option<&str> {
+        self.reload_error.as_deref().or_else(|| {
+            self.pending.then_some(
+                "Schedule, daily-limit, or daily-lock changes are \
+                 queued for next local midnight.",
+            )
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OverlaySpec {
     pub session_id: BreakSessionId,
     pub kind: BreakKind,
     pub duration: DurationMs,
-    pub strict_remaining: DurationMs,
+    pub postpone_remaining: DurationMs,
     pub can_postpone: bool,
     pub manual_resume: bool,
-    #[serde(default)]
-    pub allow_postpone_during_lockout: bool,
     #[serde(default)]
     pub inhibit_shortcuts: bool,
     pub message: Option<String>,
@@ -558,6 +545,30 @@ pub struct OverlaySpec {
 pub enum OverlayRequest {
     Break(OverlaySpec),
     Enough(EnoughOverlaySpec),
+}
+
+/// Rendering settings from the daemon's accepted configuration.
+/// Deliberately excludes unrelated rules and co-op credentials.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OverlaySettings {
+    pub display: DisplayConfig,
+    pub hyprland_enabled: bool,
+}
+
+impl From<&AppConfig> for OverlaySettings {
+    fn from(config: &AppConfig) -> Self {
+        Self {
+            display: config.display.clone(),
+            hyprland_enabled: config.hyprland.enabled,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OverlayLaunch {
+    #[serde(flatten)]
+    pub request: OverlayRequest,
+    pub settings: OverlaySettings,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

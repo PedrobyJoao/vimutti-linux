@@ -5,8 +5,8 @@ use std::{
     ptr::{NonNull, null_mut},
 };
 
-use hyprbreathe_core::CompletionSound;
 use thiserror::Error;
+use vimutti_core::CompletionSound;
 
 const CANBERRA_SUCCESS: c_int = 0;
 

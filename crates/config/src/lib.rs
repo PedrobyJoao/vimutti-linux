@@ -5,26 +5,27 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use hyprbreathe_core::{AppConfig, DurationMs};
-use hyprbreathe_core::{BreakTiming, LongBreakTiming, RestBreakTiming};
-use hyprbreathe_core::{CompletionConfig, CompletionSound};
-use hyprbreathe_core::{ContentConfig, ContentSelector};
-use hyprbreathe_core::{CoopConfig, CoopMode};
-use hyprbreathe_core::{DisplayConfig, DisplayMode};
-use hyprbreathe_core::{FullscreenBehavior, FullscreenConfig};
-use hyprbreathe_core::{HyprlandConfig, LoggingConfig, TrayConfig};
-use hyprbreathe_core::{KeyboardMode, Layer, PointerMode};
-use hyprbreathe_core::{MissedBreakPolicy, RecoveryConfig};
-use hyprbreathe_core::{NotificationsConfig, ScheduleConfig};
-use hyprbreathe_core::{PostponeConfig, PostponeRule};
-use hyprbreathe_core::{StartupConfig, StrictConfig, StrictMode};
 use nix::unistd::Uid;
 use thiserror::Error;
+use vimutti_core::{AppConfig, DurationMs};
+use vimutti_core::{BreakTiming, LongBreakTiming, RestBreakTiming};
+use vimutti_core::{CompletionConfig, CompletionSound};
+use vimutti_core::{ContentConfig, ContentSelector};
+use vimutti_core::{CoopConfig, CoopMode};
+use vimutti_core::{DisplayConfig, DisplayMode};
+use vimutti_core::{HyprlandConfig, LoggingConfig, TrayConfig};
+use vimutti_core::{KeyboardMode, Layer};
+use vimutti_core::{MissedBreakPolicy, RecoveryConfig};
+use vimutti_core::{NotificationsConfig, ScheduleConfig};
+use vimutti_core::{PostponeConfig, PostponeRule};
 
 mod messages;
 
+#[cfg(test)]
+mod profiles_tests;
+
 pub const CONFIG_SCHEMA_VERSION: u32 = 1;
-pub const INSTANCE_ENV: &str = "HYPRBREATHE_INSTANCE";
+pub const INSTANCE_ENV: &str = "VIMUTTI_INSTANCE";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeInstance {
@@ -46,29 +47,49 @@ impl RuntimeInstance {
 
     pub const fn name(self) -> &'static str {
         match self {
-            Self::Production => "hyprbreathe",
-            Self::Development => "hyprbreathe-dev",
+            Self::Production => "vimutti",
+            Self::Development => "vimutti-dev",
+        }
+    }
+
+    pub const fn display_name(self) -> &'static str {
+        match self {
+            Self::Production => "Vimutti",
+            Self::Development => "Vimutti (development)",
         }
     }
 
     pub const fn settings_application_id(self) -> &'static str {
         match self {
-            Self::Production => "io.github.PedrobyJoao.hyprbreathe.settings",
-            Self::Development => "io.github.PedrobyJoao.hyprbreathe.settings.dev",
+            Self::Production => "io.github.PedrobyJoao.vimutti.settings",
+            Self::Development => "io.github.PedrobyJoao.vimutti.settings.dev",
+        }
+    }
+
+    pub const fn status_application_id(self) -> &'static str {
+        match self {
+            Self::Production => {
+                "io.github.PedrobyJoao.\
+                vimutti.status"
+            }
+            Self::Development => {
+                "io.github.PedrobyJoao.\
+                vimutti.status.dev"
+            }
         }
     }
 
     pub const fn overlay_application_id(self) -> &'static str {
         match self {
-            Self::Production => "io.github.PedrobyJoao.hyprbreathe.Overlay",
-            Self::Development => "io.github.PedrobyJoao.hyprbreathe.Overlay.Dev",
+            Self::Production => "io.github.PedrobyJoao.vimutti.Overlay",
+            Self::Development => "io.github.PedrobyJoao.vimutti.Overlay.Dev",
         }
     }
 
     pub const fn overlay_namespace(self) -> &'static str {
         match self {
-            Self::Production => "hyprbreathe-overlay",
-            Self::Development => "hyprbreathe-dev-overlay",
+            Self::Production => "vimutti-overlay",
+            Self::Development => "vimutti-dev-overlay",
         }
     }
 
@@ -105,6 +126,8 @@ pub fn defaults() -> AppConfig {
         schema_version: CONFIG_SCHEMA_VERSION,
         daily_config_lock: Default::default(),
         enough: Default::default(),
+        profiles: Default::default(),
+        weekly_schedule: Default::default(),
         schedule: ScheduleConfig {
             mini: BreakTiming {
                 interval: DurationMs::from_millis(10 * 60 * 1_000),
@@ -141,11 +164,6 @@ pub fn defaults() -> AppConfig {
                 duration: DurationMs::from_millis(10 * 60 * 1_000),
             },
         },
-        strict: StrictConfig {
-            mode: StrictMode::Delay,
-            allow_postpone_during_lockout: false,
-            inhibit_shortcuts: true,
-        },
         display: DisplayConfig {
             mode: DisplayMode::DimAllContentOne,
             content_selector: ContentSelector::Focused,
@@ -158,7 +176,6 @@ pub fn defaults() -> AppConfig {
             ],
             layer: Layer::Overlay,
             dim_color: "#101418".into(),
-            pointer_mode: PointerMode::Block,
             keyboard_mode: KeyboardMode::OnDemand,
         },
         content: ContentConfig {
@@ -168,13 +185,6 @@ pub fn defaults() -> AppConfig {
         recovery: RecoveryConfig {
             wake_grace: DurationMs::from_millis(3 * 1_000),
             missed_break: MissedBreakPolicy::ShowOnce,
-        },
-        fullscreen: FullscreenConfig {
-            behavior: FullscreenBehavior::Show,
-            max_delay: DurationMs::from_millis(10 * 60 * 1_000),
-        },
-        startup: StartupConfig {
-            recover_state: true,
         },
         hyprland: HyprlandConfig {
             enabled: true,
@@ -304,6 +314,26 @@ pub fn save_to(path: &Path, config: &AppConfig) -> Result<(), ConfigError> {
 }
 
 pub fn validate(config: &AppConfig) -> Result<(), ConfigError> {
+    validate_effective(config)?;
+    for (day, name) in &config.weekly_schedule {
+        if !config.profiles.contains_key(name) {
+            return Err(ConfigError::Validation(format!(
+                "weekly_schedule.{day:?}: unknown profile {name:?}"
+            )));
+        }
+    }
+    for (name, profile) in &config.profiles {
+        let mut effective = config.clone();
+        profile.apply(&mut effective.schedule, &mut effective.enough);
+        validate_effective(&effective).map_err(|error| {
+            let message = format!("profile {name:?}: {error}");
+            ConfigError::Validation(message)
+        })?;
+    }
+    Ok(())
+}
+
+fn validate_effective(config: &AppConfig) -> Result<(), ConfigError> {
     if config.enough.limit.as_millis() == 0 || config.enough.poweroff_countdown.as_millis() == 0 {
         return Err(ConfigError::Validation(
             "Enough limit and poweroff_countdown must be positive".into(),
@@ -370,11 +400,6 @@ pub fn validate(config: &AppConfig) -> Result<(), ConfigError> {
             "display.dim_color must be a #RRGGBB value".into(),
         ));
     }
-    if config.fullscreen.behavior != FullscreenBehavior::Show {
-        return Err(ConfigError::Validation(
-            "only fullscreen.behavior = \"show\" is supported in this release".into(),
-        ));
-    }
     if !matches!(
         config.logging.level.as_str(),
         "error" | "warn" | "info" | "debug" | "trace"
@@ -402,7 +427,7 @@ pub fn validate(config: &AppConfig) -> Result<(), ConfigError> {
         let relay_url = config.coop.relay_url.as_deref().ok_or_else(|| {
             ConfigError::Validation("coop.relay_url is required in host or guest mode".into())
         })?;
-        if !hyprbreathe_coop::valid_relay_url(relay_url) {
+        if !vimutti_coop::valid_relay_url(relay_url) {
             return Err(ConfigError::Validation(
                 "coop.relay_url must be a ws:// or wss:// URL without a fragment".into(),
             ));
@@ -410,7 +435,7 @@ pub fn validate(config: &AppConfig) -> Result<(), ConfigError> {
         let room_token = config.coop.room_token.as_deref().ok_or_else(|| {
             ConfigError::Validation("coop.room_token is required in host or guest mode".into())
         })?;
-        if !hyprbreathe_coop::valid_room_token(room_token) {
+        if !vimutti_coop::valid_room_token(room_token) {
             return Err(ConfigError::Validation(
                 "coop.room_token must contain exactly 32 hexadecimal characters".into(),
             ));
@@ -446,6 +471,14 @@ mod tests {
         let development = RuntimeInstance::Development;
 
         assert_ne!(development.name(), production.name());
+        assert_ne!(
+            development.status_application_id(),
+            production.status_application_id()
+        );
+        assert_ne!(
+            production.status_application_id(),
+            production.settings_application_id()
+        );
         assert_ne!(
             development.settings_application_id(),
             production.settings_application_id()
@@ -562,13 +595,6 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_fullscreen_policy_is_rejected() {
-        let mut config = defaults();
-        config.fullscreen.behavior = FullscreenBehavior::Postpone;
-        assert!(validate(&config).is_err());
-    }
-
-    #[test]
     fn old_postpone_rules_remain_enabled() {
         let mut value: toml::Value = toml::from_str(&example_toml()).unwrap();
         let root = value.as_table_mut().unwrap();
@@ -582,10 +608,6 @@ mod tests {
             .as_table_mut()
             .unwrap()
             .remove("enabled");
-        root["strict"]
-            .as_table_mut()
-            .unwrap()
-            .remove("inhibit_shortcuts");
         root["hyprland"]
             .as_table_mut()
             .unwrap()
@@ -594,11 +616,21 @@ mod tests {
         let decoded: AppConfig = toml::from_str(&source).unwrap();
         assert!(decoded.postpone.mini.enabled);
         assert!(decoded.postpone.long.enabled);
-        assert!(!decoded.strict.inhibit_shortcuts);
         assert!(!decoded.hyprland.submap_fallback);
         assert!(!decoded.completion.manual_resume);
         assert_eq!(decoded.completion.sound, CompletionSound::WarmRise);
         assert!(decoded.tray.enabled);
+    }
+
+    #[test]
+    fn obsolete_strict_settings_are_ignored_and_not_saved() {
+        let source = format!(
+            "{}\n[strict]\nmode = 'off'\nallow_postpone_during_lockout = true\ninhibit_shortcuts = false\n",
+            example_toml()
+        );
+        let decoded: AppConfig = toml::from_str(&source).unwrap();
+        assert_eq!(decoded, defaults());
+        assert!(!toml::to_string(&decoded).unwrap().contains("[strict]"));
     }
 
     #[test]
@@ -644,7 +676,7 @@ mod tests {
     #[test]
     fn save_is_atomic_private_and_loadable() {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("hyprbreathe/config.toml");
+        let path = directory.path().join("vimutti/config.toml");
         let config = defaults();
 
         save_to(&path, &config).unwrap();

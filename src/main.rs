@@ -2,13 +2,13 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
-use hyprbreathe_core::{BreakSessionId, Command, OverlayRequest, Response};
 use serde_json::Value;
 use tokio::time::{Duration, Instant, sleep};
 use tracing_subscriber::EnvFilter;
+use vimutti_core::{BreakSessionId, Command, OverlayRequest, Response};
 
 #[derive(Debug, Parser)]
-#[command(name = "hyprbreathe", version, about = "Wayland-native break reminder")]
+#[command(name = "vimutti", version, about = "Wayland-native break reminder")]
 struct Arguments {
     #[command(subcommand)]
     command: CliCommand,
@@ -20,15 +20,16 @@ enum CliCommand {
     Daemon,
     /// Show scheduler status.
     Status {
-        #[arg(long)]
+        #[arg(long, conflicts_with = "ui")]
         json: bool,
+        /// Open the live graphical status window.
+        #[arg(long)]
+        ui: bool,
     },
     #[command(hide = true)]
     ResumeBreak,
     #[command(hide = true)]
     AcknowledgeEnough { session_id: String },
-    /// Postpone the active break when policy allows it.
-    Postpone,
     /// Start a mini break immediately.
     Mini,
     /// Start a long break immediately.
@@ -81,11 +82,12 @@ enum CoopCommand {
 
 #[tokio::main(flavor = "multi_thread")]
 async fn main() -> ExitCode {
-    init_logging();
-    match execute(Arguments::parse()).await {
+    let arguments = Arguments::parse();
+    init_logging(matches!(arguments.command, CliCommand::Overlay));
+    match execute(arguments).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("hyprbreathe: {error:#}");
+            eprintln!("vimutti: {error:#}");
             ExitCode::from(2)
         }
     }
@@ -93,20 +95,26 @@ async fn main() -> ExitCode {
 
 async fn execute(arguments: Arguments) -> Result<()> {
     match arguments.command {
-        CliCommand::Daemon => hyprbreathe_daemon::run().await,
+        CliCommand::Daemon => vimutti_daemon::run().await,
         CliCommand::Overlay => run_overlay(),
         CliCommand::ExampleConfig => {
-            print!("{}", hyprbreathe_config::example_toml());
+            print!("{}", vimutti_config::example_toml());
             Ok(())
         }
-        CliCommand::Status { json } => send(Command::Status, json).await,
+        CliCommand::Status { ui: true, .. } => {
+            let result = vimutti_settings::run_status();
+            result.map_err(anyhow::Error::msg)
+        }
+        CliCommand::Status { json, .. } => {
+            let command = Command::Status;
+            send(command, json).await
+        }
         CliCommand::ResumeBreak => send(Command::ResumeBreak, false).await,
         CliCommand::AcknowledgeEnough { session_id } => {
             let session_id = serde_json::from_value::<BreakSessionId>(Value::String(session_id))
                 .context("invalid Enough session ID")?;
             send(Command::AcknowledgeEnough { session_id }, false).await
         }
-        CliCommand::Postpone => send(Command::Postpone, false).await,
         CliCommand::Mini => send(Command::Mini, false).await,
         CliCommand::Long => send(Command::Long, false).await,
         CliCommand::Rest => send(Command::Rest, false).await,
@@ -119,7 +127,7 @@ async fn execute(arguments: Arguments) -> Result<()> {
             CoopCommand::Leave => send(Command::CoopLeave, false).await,
             CoopCommand::Status { json } => send(Command::CoopStatus, json).await,
         },
-        CliCommand::Settings => hyprbreathe_settings::run().map_err(anyhow::Error::msg),
+        CliCommand::Settings => vimutti_settings::run().map_err(anyhow::Error::msg),
     }
 }
 
@@ -131,7 +139,7 @@ async fn send(command: Command, json: bool) -> Result<()> {
 async fn request(command: Command) -> Result<Response> {
     let response = tokio::time::timeout(
         std::time::Duration::from_secs(2),
-        hyprbreathe_ipc::request(hyprbreathe_config::socket_path(), command),
+        vimutti_ipc::request(vimutti_config::socket_path(), command),
     )
     .await
     .context("daemon response timed out")??;
@@ -234,20 +242,25 @@ fn coop_is_ready(status: &Value, expected: CoopReadiness) -> bool {
 }
 
 fn run_overlay() -> Result<()> {
-    let encoded = std::env::var("HYPRBREATHE_OVERLAY_SPEC")
-        .context("HYPRBREATHE_OVERLAY_SPEC is unavailable")?;
-    let request: OverlayRequest =
+    let encoded =
+        std::env::var("VIMUTTI_OVERLAY_SPEC").context("VIMUTTI_OVERLAY_SPEC is unavailable")?;
+    let launch: vimutti_core::OverlayLaunch =
         serde_json::from_str(&encoded).context("invalid overlay specification")?;
-    let config = hyprbreathe_config::load().context("load overlay configuration")?;
-    match request {
-        OverlayRequest::Break(spec) => hyprbreathe_wayland_overlay::run(spec, config),
-        OverlayRequest::Enough(spec) => hyprbreathe_wayland_overlay::run_enough(spec, config),
+    match launch.request {
+        OverlayRequest::Break(spec) => vimutti_wayland_overlay::run(spec, launch.settings),
+        OverlayRequest::Enough(spec) => vimutti_wayland_overlay::run_enough(spec, launch.settings),
     }
     .map_err(anyhow::Error::msg)
 }
 
-fn init_logging() {
-    let logging = hyprbreathe_config::load().ok().map(|config| config.logging);
+fn init_logging(overlay: bool) {
+    // Overlay startup must not depend on the current config file,
+    // including logging setup before decoding the launch request.
+    let logging = if overlay {
+        None
+    } else {
+        vimutti_config::load().ok().map(|config| config.logging)
+    };
     let level = logging
         .as_ref()
         .map(|logging| logging.level.as_str())
@@ -257,14 +270,28 @@ fn init_logging() {
         .map(|logging| logging.format.as_str())
         .unwrap_or("compact");
     let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new(format!("hyprbreathe={level},warn")));
-    let builder = tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_target(false);
-    if format == "json" {
-        builder.json().init();
+        .unwrap_or_else(|_| EnvFilter::new(format!("vimutti={level},warn")));
+    if overlay {
+        // The daemon starts overlays with stdout discarded and stderr
+        // inherited, so overlay diagnostics must go to stderr.
+        let builder = tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_target(false)
+            .with_writer(std::io::stderr);
+        if format == "json" {
+            builder.json().init();
+        } else {
+            builder.compact().init();
+        }
     } else {
-        builder.compact().init();
+        let builder = tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_target(false);
+        if format == "json" {
+            builder.json().init();
+        } else {
+            builder.compact().init();
+        }
     }
 }
 
@@ -273,8 +300,110 @@ mod tests {
     use super::*;
 
     #[test]
+    fn overlay_uses_accepted_settings_after_invalid_edit() {
+        use std::{fs, process::Command as ProcessCommand};
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("vimutti");
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("config.toml"), "invalid TOML [").unwrap();
+        let mut config = vimutti_config::defaults();
+        config.coop.room_token = Some("must-not-reach-overlay".into());
+        let session = "00000000-0000-0000-0000-000000000001";
+        let requests = [
+            serde_json::json!({
+                "overlay": "break",
+                "spec": {
+                    "session_id": session,
+                    "kind": "mini", "duration": "15s",
+                    "postpone_remaining": "5s",
+                    "can_postpone": false, "manual_resume": false,
+                    "message": null, "socket_path": "unused",
+                },
+            }),
+            serde_json::json!({
+                "overlay": "enough",
+                "spec": {
+                    "session_id": session,
+                    "poweroff_countdown": "3m",
+                    "deadline_boot_ms": null, "error": null,
+                },
+            }),
+        ];
+        for mut request in requests {
+            let settings = vimutti_core::OverlaySettings::from(&config);
+            request["settings"] = serde_json::to_value(settings).unwrap();
+            let encoded = request.to_string();
+            assert!(!encoded.contains("must-not-reach-overlay"));
+            let executable = std::env::current_exe().unwrap();
+            let output = ProcessCommand::new(executable)
+                .args(["--exact", "tests::overlay_config_child"])
+                .arg("--nocapture")
+                .env("VIMUTTI_TEST_OVERLAY", "1")
+                .env("VIMUTTI_OVERLAY_SPEC", encoded)
+                .env("VIMUTTI_INSTANCE", "")
+                .env("XDG_CONFIG_HOME", directory.path())
+                // Stop before GTK or any real break can run.
+                .env("XDG_SESSION_TYPE", "x11")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr),
+            );
+        }
+    }
+
+    #[test]
+    fn overlay_config_child() {
+        if std::env::var_os("VIMUTTI_TEST_OVERLAY").is_none() {
+            return;
+        }
+        init_logging(true);
+        let error = run_overlay().unwrap_err();
+        assert!(
+            error.to_string().contains("requires a Wayland session"),
+            "{error:#}",
+        );
+    }
+
+    #[test]
+    fn status_ui_is_opt_in_and_conflicts_with_json() {
+        let args = ["vimutti", "status"];
+        let cli = Arguments::try_parse_from(args).unwrap();
+        assert!(matches!(
+            cli.command,
+            CliCommand::Status {
+                json: false,
+                ui: false
+            }
+        ));
+        let args = ["vimutti", "status", "--ui"];
+        let cli = Arguments::try_parse_from(args).unwrap();
+        assert!(matches!(
+            cli.command,
+            CliCommand::Status {
+                json: false,
+                ui: true
+            }
+        ));
+        let args = ["vimutti", "status", "--ui", "--json"];
+        assert!(Arguments::try_parse_from(args).is_err());
+    }
+
+    #[test]
     fn skip_is_not_a_cli_command() {
-        let arguments = ["hyprbreathe", "skip"];
+        let arguments = ["vimutti", "skip"];
+        let error = Arguments::try_parse_from(arguments).unwrap_err();
+        let expected = clap::error::ErrorKind::InvalidSubcommand;
+        assert_eq!(error.kind(), expected);
+    }
+
+    #[test]
+    fn postpone_is_not_a_cli_command() {
+        let arguments = ["vimutti", "postpone"];
         let error = Arguments::try_parse_from(arguments).unwrap_err();
         let expected = clap::error::ErrorKind::InvalidSubcommand;
         assert_eq!(error.kind(), expected);

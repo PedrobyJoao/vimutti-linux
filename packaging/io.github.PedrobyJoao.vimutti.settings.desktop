@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=hyprbreathe Settings
+Name=Vimutti Settings
 Comment=Configure break reminders
-Exec=hyprbreathe settings
+Exec=vimutti settings
 Icon=alarm-symbolic
 Terminal=false
 Categories=Utility;GTK;

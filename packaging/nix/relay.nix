@@ -7,7 +7,7 @@ let
   manifest = builtins.fromTOML (builtins.readFile ../../Cargo.toml);
 in
 rustPlatform.buildRustPackage {
-  pname = "hyprbreathe-relay";
+  pname = "vimutti-relay";
   inherit (manifest.package) version;
 
   src = ../..;
@@ -15,18 +15,18 @@ rustPlatform.buildRustPackage {
 
   cargoBuildFlags = [
     "-p"
-    "hyprbreathe-relay"
+    "vimutti-relay"
   ];
   cargoTestFlags = [
     "-p"
-    "hyprbreathe-relay"
+    "vimutti-relay"
   ];
 
   meta = {
-    description = "Small authenticated WebSocket relay for hyprbreathe co-op rooms";
-    homepage = "https://github.com/PedrobyJoao/hyprbreathe";
+    description = "Small authenticated WebSocket relay for Vimutti co-op rooms";
+    homepage = "https://github.com/PedrobyJoao/vimutti-linux";
     license = lib.licenses.mit;
-    mainProgram = "hyprbreathe-relay";
+    mainProgram = "vimutti-relay";
     platforms = lib.platforms.linux;
   };
 }

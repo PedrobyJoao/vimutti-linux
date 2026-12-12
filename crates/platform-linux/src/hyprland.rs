@@ -1,12 +1,12 @@
 use std::{env, path::PathBuf};
 
-use hyprbreathe_core::{MonitorIdentity, OutputInfo};
 use serde::Deserialize;
 use thiserror::Error;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::UnixStream,
 };
+use vimutti_core::{MonitorIdentity, OutputInfo};
 
 #[derive(Debug, Error)]
 pub enum HyprlandError {
@@ -279,9 +279,9 @@ mod tests {
 
     #[test]
     fn validates_submap_names_before_ipc_use() {
-        assert!(validate_submap_name("hyprbreathe").is_ok());
+        assert!(validate_submap_name("vimutti").is_ok());
         assert!(validate_submap_name("break-reminder_2").is_ok());
         assert!(validate_submap_name("").is_err());
-        assert!(validate_submap_name("hyprbreathe;dispatch workspace 1").is_err());
+        assert!(validate_submap_name("vimutti;dispatch workspace 1").is_err());
     }
 }

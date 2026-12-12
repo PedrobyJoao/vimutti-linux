@@ -9,21 +9,21 @@ use std::{
 use gtk::{gdk, gio, prelude::*};
 use gtk4 as gtk;
 use gtk4_layer_shell::{Edge, KeyboardMode as LayerKeyboardMode, Layer as ShellLayer, LayerShell};
-use hyprbreathe_core::{
-    AppConfig, ContentSelector, DisplayMode, KeyboardMode, Layer, OutputInfo, OverlaySpec,
-    PointerMode,
+use vimutti_core::{
+    Command as CoreCommand, ContentSelector, DisplayMode, KeyboardMode, Layer, OutputInfo,
+    OverlaySettings, OverlaySpec,
 };
-use hyprbreathe_platform_linux::HyprlandClient;
+use vimutti_platform_linux::{HyprlandClient, SELF_EXECUTABLE};
 
 mod enough;
 pub use enough::run_enough;
 
-pub fn run(spec: OverlaySpec, config: AppConfig) -> Result<(), String> {
+pub fn run(spec: OverlaySpec, config: OverlaySettings) -> Result<(), String> {
     if std::env::var("XDG_SESSION_TYPE").as_deref() != Ok("wayland") {
-        return Err("hyprbreathe overlay requires a Wayland session".into());
+        return Err("Vimutti overlay requires a Wayland session".into());
     }
 
-    let instance = hyprbreathe_config::RuntimeInstance::current();
+    let instance = vimutti_config::RuntimeInstance::current();
     let application = gtk::Application::builder()
         .application_id(instance.overlay_application_id())
         .flags(gio::ApplicationFlags::NON_UNIQUE)
@@ -101,11 +101,11 @@ enum ResumePhase {
 
 struct OverlayManager {
     application: gtk::Application,
-    instance: hyprbreathe_config::RuntimeInstance,
+    instance: vimutti_config::RuntimeInstance,
     spec: OverlaySpec,
-    config: AppConfig,
+    config: OverlaySettings,
     deadline: Instant,
-    strict_deadline: Instant,
+    postpone_deadline: Instant,
     resume_phase: Rc<Cell<ResumePhase>>,
     surfaces: HashMap<String, SurfaceWidgets>,
 }
@@ -114,8 +114,8 @@ impl OverlayManager {
     fn new(
         application: gtk::Application,
         spec: OverlaySpec,
-        config: AppConfig,
-        instance: hyprbreathe_config::RuntimeInstance,
+        config: OverlaySettings,
+        instance: vimutti_config::RuntimeInstance,
     ) -> Self {
         let now = Instant::now();
         let resume_phase = if spec.manual_resume && spec.duration.as_duration().is_zero() {
@@ -127,7 +127,7 @@ impl OverlayManager {
             application,
             instance,
             deadline: now + spec.duration.as_duration(),
-            strict_deadline: now + spec.strict_remaining.as_duration(),
+            postpone_deadline: now + spec.postpone_remaining.as_duration(),
             spec,
             config,
             resume_phase: Rc::new(Cell::new(resume_phase)),
@@ -149,7 +149,7 @@ impl OverlayManager {
             return;
         }
 
-        let (metadata, cursor) = if self.config.hyprland.enabled {
+        let (metadata, cursor) = if self.config.hyprland_enabled {
             hyprland_snapshot()
         } else {
             (Vec::new(), None)
@@ -198,7 +198,7 @@ impl OverlayManager {
             .decorated(false)
             .build();
         window.set_default_size(0, 0);
-        window.add_css_class("hyprbreathe-overlay");
+        window.add_css_class("vimutti-overlay");
         window.init_layer_shell();
         window.set_namespace(Some(self.instance.overlay_namespace()));
         window.set_monitor(Some(monitor));
@@ -223,23 +223,20 @@ impl OverlayManager {
             LayerKeyboardMode::None
         });
 
-        let (panel, countdown, resume_prompt, postpone) = if content {
+        let (countdown, resume_prompt, postpone) = if content {
             let geometry = monitor.geometry();
             let widgets = build_content(&window, &self.spec, geometry.width(), geometry.height());
-            (Some(widgets.0), Some(widgets.1), Some(widgets.2), widgets.3)
+            (Some(widgets.0), Some(widgets.1), widgets.2)
         } else {
-            (None, None, None, None)
+            (None, None, None)
         };
 
-        let strict_complete = self.spec.strict_remaining.as_duration().is_zero();
+        let postpone_unlocked = Instant::now() >= self.postpone_deadline;
         if let Some(button) = &postpone {
-            button.set_sensitive(strict_complete || self.spec.allow_postpone_during_lockout);
+            button.set_sensitive(postpone_unlocked);
         }
-        if content && input_owner {
-            configure_action_keys(&window, postpone.as_ref());
-        }
-
-        configure_input_region(&window, panel.as_ref(), self.config.display.pointer_mode);
+        // Keep GTK's full-window input region: controls work, but clicks never
+        // pass through to applications underneath the break.
         window.present();
         configure_shortcut_inhibition(&window, inhibit_shortcuts);
         let mut surface = SurfaceWidgets {
@@ -262,7 +259,7 @@ impl OverlayManager {
         let now = Instant::now();
         let remaining = self.deadline.saturating_duration_since(now);
         let text = format_countdown(remaining);
-        let strict_complete = now >= self.strict_deadline;
+        let postpone_unlocked = now >= self.postpone_deadline;
         let enter_manual_resume = remaining.is_zero()
             && self.spec.manual_resume
             && self.resume_phase.get() == ResumePhase::Counting;
@@ -274,7 +271,7 @@ impl OverlayManager {
                 label.set_text(&text);
             }
             if let Some(button) = &surface.postpone {
-                button.set_sensitive(strict_complete || self.spec.allow_postpone_during_lockout);
+                button.set_sensitive(postpone_unlocked);
             }
             if enter_manual_resume {
                 surface.enter_manual_resume(self.resume_phase.clone());
@@ -309,30 +306,30 @@ fn build_content(
     spec: &OverlaySpec,
     monitor_width: i32,
     monitor_height: i32,
-) -> (gtk::Box, gtk::Label, gtk::Label, Option<gtk::Button>) {
+) -> (gtk::Label, gtk::Label, Option<gtk::Button>) {
     let layout = panel_layout(monitor_width, monitor_height);
     let panel = gtk::Box::new(gtk::Orientation::Vertical, 18);
     panel.set_halign(gtk::Align::Center);
     panel.set_valign(gtk::Align::Center);
     panel.set_width_request(layout.content_width);
-    panel.add_css_class("hyprbreathe-panel");
+    panel.add_css_class("vimutti-panel");
     if layout.compact {
-        panel.add_css_class("hyprbreathe-panel-compact");
+        panel.add_css_class("vimutti-panel-compact");
     }
 
     let title = gtk::Label::new(Some(match spec.kind {
-        hyprbreathe_core::BreakKind::Mini => "Mini break",
-        hyprbreathe_core::BreakKind::Long => "Long break",
-        hyprbreathe_core::BreakKind::Rest => "Rest break",
+        vimutti_core::BreakKind::Mini => "Mini break",
+        vimutti_core::BreakKind::Long => "Long break",
+        vimutti_core::BreakKind::Rest => "Rest break",
     }));
     title.set_wrap(true);
     title.set_wrap_mode(gtk::pango::WrapMode::WordChar);
     title.set_justify(gtk::Justification::Center);
-    title.add_css_class("hyprbreathe-title");
+    title.add_css_class("vimutti-title");
     panel.append(&title);
 
     let countdown = gtk::Label::new(Some(&format_countdown(spec.duration.as_duration())));
-    countdown.add_css_class("hyprbreathe-countdown");
+    countdown.add_css_class("vimutti-countdown");
     panel.append(&countdown);
 
     let resume_prompt = gtk::Label::new(Some("Press any key or click to continue"));
@@ -340,7 +337,7 @@ fn build_content(
     resume_prompt.set_wrap(true);
     resume_prompt.set_wrap_mode(gtk::pango::WrapMode::WordChar);
     resume_prompt.set_justify(gtk::Justification::Center);
-    resume_prompt.add_css_class("hyprbreathe-resume");
+    resume_prompt.add_css_class("vimutti-resume");
     panel.append(&resume_prompt);
 
     if let Some(message) = &spec.message {
@@ -350,7 +347,7 @@ fn build_content(
         message_label.set_max_width_chars(48);
         message_label.set_xalign(0.5);
         message_label.set_justify(gtk::Justification::Center);
-        message_label.add_css_class("hyprbreathe-message");
+        message_label.add_css_class("vimutti-message");
         panel.append(&message_label);
     }
 
@@ -366,8 +363,11 @@ fn build_content(
     actions.set_homogeneous(true);
     let postpone = spec.can_postpone.then(|| {
         let button = gtk::Button::with_label("Postpone once");
-        button.add_css_class("hyprbreathe-action");
-        button.connect_clicked(|_| invoke_cli("postpone"));
+        button.add_css_class("vimutti-action");
+        let socket_path = spec.socket_path.clone();
+        button.connect_clicked(move |_| {
+            postpone_break(socket_path.clone());
+        });
         actions.append(&button);
         button
     });
@@ -388,7 +388,7 @@ fn build_content(
         .child(&frame)
         .build();
     window.set_child(Some(&scroller));
-    (panel, countdown, resume_prompt, postpone)
+    (countdown, resume_prompt, postpone)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -410,55 +410,6 @@ fn panel_layout(monitor_width: i32, monitor_height: i32) -> PanelLayout {
         compact,
         vertical_actions: monitor_width < 480,
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum OverlayAction {
-    Postpone,
-}
-
-fn action_for_key(key: gdk::Key, modifiers: gdk::ModifierType) -> Option<OverlayAction> {
-    let command_modifiers = gdk::ModifierType::SHIFT_MASK
-        | gdk::ModifierType::CONTROL_MASK
-        | gdk::ModifierType::ALT_MASK
-        | gdk::ModifierType::SUPER_MASK;
-    if modifiers.intersects(command_modifiers) {
-        return None;
-    }
-
-    match key
-        .to_unicode()
-        .map(|character| character.to_ascii_lowercase())
-    {
-        Some('p') => Some(OverlayAction::Postpone),
-        _ => None,
-    }
-}
-
-fn configure_action_keys(window: &gtk::ApplicationWindow, postpone: Option<&gtk::Button>) {
-    let postpone = postpone.map(|button| button.downgrade());
-    let controller = gtk::EventControllerKey::new();
-    controller.set_propagation_phase(gtk::PropagationPhase::Capture);
-    controller.connect_key_pressed(move |_, key, _, modifiers| {
-        let Some(action) = action_for_key(key, modifiers) else {
-            return glib::Propagation::Proceed;
-        };
-        let enabled = match action {
-            OverlayAction::Postpone => postpone
-                .as_ref()
-                .and_then(glib::WeakRef::upgrade)
-                .is_some_and(|button| button.is_sensitive()),
-        };
-        if enabled {
-            invoke_cli(match action {
-                OverlayAction::Postpone => "postpone",
-            });
-            glib::Propagation::Stop
-        } else {
-            glib::Propagation::Proceed
-        }
-    });
-    window.add_controller(controller);
 }
 
 fn configure_manual_resume_input(
@@ -515,41 +466,6 @@ fn begin_resume(phase: &Cell<ResumePhase>) -> bool {
     true
 }
 
-fn configure_input_region(
-    window: &gtk::ApplicationWindow,
-    panel: Option<&gtk::Box>,
-    mode: PointerMode,
-) {
-    if mode == PointerMode::Block {
-        return;
-    }
-    if mode == PointerMode::Controls
-        && let Some(panel) = panel
-    {
-        let panel = panel.clone();
-        window.connect_realize(move |window| {
-            let Some(surface) = window.surface() else {
-                return;
-            };
-            let window = window.downgrade();
-            let panel = panel.downgrade();
-            surface.connect_layout(move |_, _, _| {
-                let (Some(window), Some(panel)) = (window.upgrade(), panel.upgrade()) else {
-                    return;
-                };
-                set_panel_input_region(&window, &panel);
-            });
-        });
-        return;
-    }
-    window.connect_realize(|window| {
-        if let Some(surface) = window.surface() {
-            let region = gtk::cairo::Region::create();
-            surface.set_input_region(Some(&region));
-        }
-    });
-}
-
 fn configure_shortcut_inhibition(window: &gtk::ApplicationWindow, enabled: bool) {
     if !enabled {
         return;
@@ -574,61 +490,95 @@ fn request_shortcut_inhibition(window: &gtk::ApplicationWindow) {
     tracing::info!("requested compositor shortcut inhibition");
 }
 
-fn set_panel_input_region(window: &gtk::ApplicationWindow, panel: &gtk::Box) {
-    let (Some(surface), Some(bounds)) = (window.surface(), panel.compute_bounds(window)) else {
-        return;
-    };
-    let rectangle = gtk::cairo::RectangleInt::new(
-        bounds.x().floor() as i32,
-        bounds.y().floor() as i32,
-        bounds.width().ceil() as i32,
-        bounds.height().ceil() as i32,
-    );
-    let region = gtk::cairo::Region::create_rectangle(&rectangle);
-    surface.set_input_region(Some(&region));
-}
-
 fn invoke_cli(command: &str) {
-    match std::env::current_exe().and_then(|executable| {
-        Command::new(executable)
-            .arg(command)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .map(|_| ())
-    }) {
-        Ok(()) => {}
-        Err(error) => tracing::warn!(%error, command, "failed to invoke hyprbreathe command"),
+    if let Err(error) = Command::new(SELF_EXECUTABLE)
+        .arg(command)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        tracing::warn!(%error, command, "failed to invoke vimutti command");
     }
 }
 
-fn install_css(config: &AppConfig) {
+const POSTPONE_TIMEOUT: Duration = Duration::from_secs(2);
+
+#[derive(Debug)]
+enum PostponeError {
+    Timeout,
+    Transport(vimutti_ipc::IpcError),
+    Rejected(String),
+}
+
+async fn request_postpone(socket_path: &str, timeout: Duration) -> Result<(), PostponeError> {
+    match tokio::time::timeout(
+        timeout,
+        vimutti_ipc::request(socket_path, CoreCommand::Postpone),
+    )
+    .await
+    {
+        Err(_) => Err(PostponeError::Timeout),
+        Ok(Err(error)) => Err(PostponeError::Transport(error)),
+        Ok(Ok(response)) if !response.ok => Err(PostponeError::Rejected(response.message)),
+        Ok(Ok(_)) => Ok(()),
+    }
+}
+
+fn postpone_break(socket_path: String) {
+    // Keep the GTK loop responsive while the daemon handles the request.
+    std::thread::spawn(move || {
+        let runtime = match tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        {
+            Ok(runtime) => runtime,
+            Err(error) => {
+                tracing::warn!(%error, "failed to start postpone request");
+                return;
+            }
+        };
+        match runtime.block_on(request_postpone(&socket_path, POSTPONE_TIMEOUT)) {
+            Ok(()) => {}
+            Err(PostponeError::Timeout) => {
+                tracing::warn!("postpone request timed out");
+            }
+            Err(PostponeError::Transport(error)) => {
+                tracing::warn!(%error, "failed to send postpone request");
+            }
+            Err(PostponeError::Rejected(message)) => {
+                tracing::warn!(%message, "daemon rejected postpone request");
+            }
+        }
+    });
+}
+
+fn install_css(config: &OverlaySettings) {
     let (red, green, blue) = parse_hex_color(&config.display.dim_color).unwrap_or((16, 20, 24));
     let css = format!(
         r#"
-        .hyprbreathe-overlay {{
+        .vimutti-overlay {{
             background-color: rgb({red}, {green}, {blue});
             color: #f4f7f8;
         }}
-        .hyprbreathe-panel {{
+        .vimutti-panel {{
             background-color: rgba(20, 24, 28, 0.94);
             border: 1px solid rgba(255, 255, 255, 0.18);
             border-radius: 8px;
             padding: 36px 42px;
         }}
-        .hyprbreathe-panel-compact {{
+        .vimutti-panel-compact {{
             padding: 20px 24px;
         }}
-        .hyprbreathe-title {{ font-size: 26px; font-weight: 600; }}
-        .hyprbreathe-countdown {{ font-size: 64px; font-weight: 700; }}
-        .hyprbreathe-resume {{ font-size: 18px; font-weight: 600; }}
-        .hyprbreathe-message {{ font-size: 18px; }}
-        .hyprbreathe-panel-compact .hyprbreathe-title {{ font-size: 21px; }}
-        .hyprbreathe-panel-compact .hyprbreathe-countdown {{ font-size: 42px; }}
-        .hyprbreathe-panel-compact .hyprbreathe-resume,
-        .hyprbreathe-panel-compact .hyprbreathe-message {{ font-size: 15px; }}
-        .hyprbreathe-action {{ min-width: 120px; min-height: 42px; font-size: 16px; }}
+        .vimutti-title {{ font-size: 26px; font-weight: 600; }}
+        .vimutti-countdown {{ font-size: 64px; font-weight: 700; }}
+        .vimutti-resume {{ font-size: 18px; font-weight: 600; }}
+        .vimutti-message {{ font-size: 18px; }}
+        .vimutti-panel-compact .vimutti-title {{ font-size: 21px; }}
+        .vimutti-panel-compact .vimutti-countdown {{ font-size: 42px; }}
+        .vimutti-panel-compact .vimutti-resume,
+        .vimutti-panel-compact .vimutti-message {{ font-size: 15px; }}
+        .vimutti-action {{ min-width: 120px; min-height: 42px; font-size: 16px; }}
         "#,
     );
     let provider = gtk::CssProvider::new();
@@ -651,7 +601,7 @@ struct DisplayDecision {
 
 impl DisplayDecision {
     fn resolve(
-        config: &AppConfig,
+        config: &OverlaySettings,
         monitors: &[(String, gdk::Monitor)],
         metadata: &[OutputInfo],
         cursor: Option<(i32, i32)>,
@@ -680,7 +630,7 @@ impl DisplayDecision {
 }
 
 fn select_monitor(
-    config: &AppConfig,
+    config: &OverlaySettings,
     available: &[String],
     metadata: &[OutputInfo],
     cursor: Option<(i32, i32)>,
@@ -702,7 +652,7 @@ fn select_monitor(
 }
 
 fn resolve_selector(
-    config: &AppConfig,
+    config: &OverlaySettings,
     selector: ContentSelector,
     available: &[String],
     metadata: &[OutputInfo],
@@ -805,7 +755,7 @@ fn format_countdown(duration: Duration) -> String {
 
 #[cfg(test)]
 mod tests {
-    use hyprbreathe_core::MonitorIdentity;
+    use vimutti_core::{MonitorIdentity, Response};
 
     use super::*;
 
@@ -834,24 +784,82 @@ mod tests {
         assert_eq!(parse_hex_color("invalid"), None);
     }
 
-    #[test]
-    fn plain_action_keys_are_recognized() {
-        assert_eq!(
-            action_for_key(gdk::Key::s, gdk::ModifierType::empty()),
-            None
-        );
-        assert_eq!(
-            action_for_key(gdk::Key::P, gdk::ModifierType::LOCK_MASK),
-            Some(OverlayAction::Postpone)
-        );
-        assert_eq!(
-            action_for_key(gdk::Key::p, gdk::ModifierType::CONTROL_MASK),
-            None
-        );
-        assert_eq!(
-            action_for_key(gdk::Key::Escape, gdk::ModifierType::empty()),
-            None
-        );
+    #[tokio::test]
+    async fn postpone_request_uses_configured_socket_and_completes() {
+        let directory = tempfile::tempdir().unwrap();
+        let socket = directory.path().join("vimutti/control.sock");
+        let server = vimutti_ipc::Server::bind(&socket).unwrap();
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(4);
+        let server_task = tokio::spawn(server.run(sender));
+        let responder = tokio::spawn(async move {
+            let incoming = receiver.recv().await.unwrap();
+            assert_eq!(incoming.request.command, CoreCommand::Postpone);
+            incoming
+                .respond_to
+                .send(Response {
+                    version: vimutti_ipc::IPC_VERSION,
+                    request_id: incoming.request.request_id,
+                    ok: true,
+                    message: "break postponed".into(),
+                    data: None,
+                })
+                .unwrap();
+        });
+
+        request_postpone(socket.to_str().unwrap(), POSTPONE_TIMEOUT)
+            .await
+            .unwrap();
+        responder.await.unwrap();
+        server_task.abort();
+    }
+
+    #[tokio::test]
+    async fn postpone_request_reports_daemon_rejection() {
+        let directory = tempfile::tempdir().unwrap();
+        let socket = directory.path().join("vimutti/control.sock");
+        let server = vimutti_ipc::Server::bind(&socket).unwrap();
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(4);
+        let server_task = tokio::spawn(server.run(sender));
+        let responder = tokio::spawn(async move {
+            let incoming = receiver.recv().await.unwrap();
+            incoming
+                .respond_to
+                .send(Response {
+                    version: vimutti_ipc::IPC_VERSION,
+                    request_id: incoming.request.request_id,
+                    ok: false,
+                    message: "postpone limit reached".into(),
+                    data: None,
+                })
+                .unwrap();
+        });
+
+        let error = request_postpone(socket.to_str().unwrap(), POSTPONE_TIMEOUT)
+            .await
+            .unwrap_err();
+        match error {
+            PostponeError::Rejected(message) => {
+                assert_eq!(message, "postpone limit reached");
+            }
+            other => panic!("unexpected error: {other:?}"),
+        }
+        responder.await.unwrap();
+        server_task.abort();
+    }
+
+    #[tokio::test]
+    async fn postpone_request_times_out_when_daemon_does_not_respond() {
+        let directory = tempfile::tempdir().unwrap();
+        let socket = directory.path().join("vimutti/control.sock");
+        let server = vimutti_ipc::Server::bind(&socket).unwrap();
+        let (sender, _receiver) = tokio::sync::mpsc::channel(4);
+        let server_task = tokio::spawn(server.run(sender));
+
+        let error = request_postpone(socket.to_str().unwrap(), Duration::from_millis(100))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, PostponeError::Timeout));
+        server_task.abort();
     }
 
     #[test]
@@ -891,7 +899,7 @@ mod tests {
 
     #[test]
     fn stale_configured_monitor_falls_back_to_focused_output() {
-        let mut config = hyprbreathe_config::defaults();
+        let mut config = OverlaySettings::from(&vimutti_config::defaults());
         config.display.mode = DisplayMode::Configured;
         config.display.preferred_monitor = Some("connector:missing".into());
         config.display.fallback = vec![ContentSelector::Focused];

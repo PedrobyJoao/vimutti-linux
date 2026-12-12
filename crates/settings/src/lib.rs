@@ -8,19 +8,20 @@ use std::{
 
 use gtk::{gio, prelude::*};
 use gtk4 as gtk;
-use hyprbreathe_core::{
-    AppConfig, Command, CompletionSound, ContentSelector, DisplayMode, DurationMs, PointerMode,
-    StrictMode,
-};
 use serde::Deserialize;
+use vimutti_core::{AppConfig, Command, CompletionSound, ContentSelector, DisplayMode, DurationMs};
+
+mod configuration;
+mod status;
+pub use status::run as run_status;
 
 const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
-const RELEASES_URL: &str = "https://github.com/PedrobyJoao/hyprbreathe/releases/latest";
+const RELEASES_URL: &str = "https://github.com/PedrobyJoao/vimutti-linux/releases/latest";
 static IPC_RUNTIME: OnceLock<Result<Mutex<tokio::runtime::Runtime>, String>> = OnceLock::new();
 
 pub fn run() -> Result<(), String> {
-    let instance = hyprbreathe_config::RuntimeInstance::current();
-    let initial = hyprbreathe_config::load().map_err(|error| error.to_string())?;
+    let instance = vimutti_config::RuntimeInstance::current();
+    let initial = vimutti_config::load().map_err(|error| error.to_string());
     let application = gtk::Application::builder()
         .application_id(instance.settings_application_id())
         .build();
@@ -32,7 +33,10 @@ pub fn run() -> Result<(), String> {
             return;
         }
         install_css();
-        let window = build_window(application, initial.clone(), instance);
+        let window = match &initial {
+            Ok(config) => build_window(application, config.clone(), instance),
+            Err(error) => invalid_config_window(application, error),
+        };
         let holder_for_close = holder_for_activate.clone();
         window.connect_close_request(move |_| {
             holder_for_close.borrow_mut().take();
@@ -65,14 +69,10 @@ struct SettingsWidgets {
     mini_postpone: PostponeWidgets,
     long_postpone: PostponeWidgets,
     rest_postpone: PostponeWidgets,
-    strict_mode: gtk::DropDown,
-    allow_postpone_during_lockout: gtk::Switch,
-    inhibit_shortcuts: gtk::Switch,
     manual_resume: gtk::Switch,
     completion_sound: gtk::DropDown,
     display_mode: gtk::DropDown,
     content_selector: gtk::DropDown,
-    pointer_mode: gtk::DropDown,
     show_message: gtk::Switch,
     tray_enabled: gtk::Switch,
 }
@@ -165,22 +165,17 @@ impl SettingsWidgets {
             "Rest postpone duration",
         )?;
 
-        config.strict.mode = strict_mode_from_index(self.strict_mode.selected());
-        config.strict.allow_postpone_during_lockout =
-            self.allow_postpone_during_lockout.is_active();
-        config.strict.inhibit_shortcuts = self.inhibit_shortcuts.is_active();
         config.completion.manual_resume = self.manual_resume.is_active();
         config.completion.sound = completion_sound_from_index(self.completion_sound.selected());
 
         config.display.mode = display_mode_from_index(self.display_mode.selected());
         config.display.content_selector =
             content_selector_from_index(self.content_selector.selected());
-        config.display.pointer_mode = pointer_mode_from_index(self.pointer_mode.selected());
         config.content.show_message = self.show_message.is_active();
 
         config.tray.enabled = self.tray_enabled.is_active();
 
-        hyprbreathe_config::validate(&config).map_err(|error| error.to_string())?;
+        vimutti_config::validate(&config).map_err(|error| error.to_string())?;
         Ok(config)
     }
 }
@@ -188,7 +183,7 @@ impl SettingsWidgets {
 fn build_window(
     application: &gtk::Application,
     initial: AppConfig,
-    instance: hyprbreathe_config::RuntimeInstance,
+    instance: vimutti_config::RuntimeInstance,
 ) -> gtk::ApplicationWindow {
     let state = Rc::new(RefCell::new(initial.clone()));
     let (schedule_page, schedule_widgets) = schedule_page(&initial);
@@ -210,17 +205,13 @@ fn build_window(
         rest_notification_lead: schedule_widgets.9,
         mini_postpone: action_widgets.0,
         long_postpone: action_widgets.1,
-        rest_postpone: action_widgets.7,
-        strict_mode: action_widgets.2,
-        allow_postpone_during_lockout: action_widgets.3,
-        inhibit_shortcuts: action_widgets.4,
-        manual_resume: action_widgets.5,
-        completion_sound: action_widgets.6,
+        rest_postpone: action_widgets.4,
+        manual_resume: action_widgets.2,
+        completion_sound: action_widgets.3,
         display_mode: desktop_widgets.0,
         content_selector: desktop_widgets.1,
-        pointer_mode: desktop_widgets.2,
-        show_message: desktop_widgets.3,
-        tray_enabled: desktop_widgets.4,
+        show_message: desktop_widgets.2,
+        tray_enabled: desktop_widgets.3,
     };
 
     let stack = gtk::Stack::builder()
@@ -254,10 +245,14 @@ fn build_window(
     description.add_css_class("settings-description");
     introduction.append(&title);
     introduction.append(&description);
+    let configuration_notice = gtk::Label::new(None);
+    configuration_notice.set_wrap(true);
+    configuration_notice.set_xalign(0.0);
+    introduction.append(&configuration_notice);
 
     let status_text = format!(
         "Settings are stored in {}.",
-        hyprbreathe_config::config_path().display()
+        vimutti_config::config_path().display()
     );
     let status = gtk::Label::new(Some(&status_text));
     status.set_halign(gtk::Align::Start);
@@ -281,7 +276,7 @@ fn build_window(
     save.add_css_class("suggested-action");
     save.set_tooltip_text(Some("Validate, save, and reload the configuration"));
     let header = gtk::HeaderBar::new();
-    let window_title = format!("{} Settings", instance.name());
+    let window_title = format!("{} Settings", instance.display_name());
     header.set_title_widget(Some(&gtk::Label::new(Some(&window_title))));
     header.pack_end(&save);
 
@@ -293,15 +288,15 @@ fn build_window(
         .child(&root)
         .build();
     window.set_titlebar(Some(&header));
+    configuration::watch(&window, &configuration_notice);
 
     let state_for_save = state.clone();
     save.connect_clicked(move |button| {
-        let current =
-            hyprbreathe_config::load().unwrap_or_else(|_| state_for_save.borrow().clone());
+        let current = vimutti_config::load().unwrap_or_else(|_| state_for_save.borrow().clone());
         let config = match widgets.collect(&current) {
             Ok(config) => config,
             Err(error) => {
-                set_status(&status, &error, true);
+                set_status(&status, &format!("Changes were not applied. {error}"), true);
                 return;
             }
         };
@@ -326,6 +321,32 @@ fn build_window(
         });
     });
 
+    window
+}
+
+fn invalid_config_window(application: &gtk::Application, error: &str) -> gtk::ApplicationWindow {
+    // Do not substitute editable defaults for rejected preferences.
+    let root = gtk::Box::new(gtk::Orientation::Vertical, 16);
+    root.set_margin_top(24);
+    root.set_margin_bottom(24);
+    root.set_margin_start(24);
+    root.set_margin_end(24);
+    let message = gtk::Label::new(None);
+    message.set_wrap(true);
+    message.set_xalign(0.0);
+    root.append(&message);
+    let notice = gtk::Label::new(None);
+    notice.set_wrap(true);
+    notice.set_xalign(0.0);
+    root.append(&notice);
+    let window = gtk::ApplicationWindow::builder()
+        .application(application)
+        .title("Configuration not applied")
+        .default_width(600)
+        .child(&root)
+        .build();
+    configuration::apply_file_status(&window, &message, &Err(error.to_owned()));
+    configuration::watch_invalid(&window, &notice, &message);
     window
 }
 
@@ -513,9 +534,6 @@ fn schedule_page(config: &AppConfig) -> (gtk::ScrolledWindow, SchedulePageWidget
 type ActionPageWidgets = (
     PostponeWidgets,
     PostponeWidgets,
-    gtk::DropDown,
-    gtk::Switch,
-    gtk::Switch,
     gtk::Switch,
     gtk::DropDown,
     PostponeWidgets,
@@ -540,38 +558,6 @@ fn actions_page(config: &AppConfig) -> (gtk::ScrolledWindow, ActionPageWidgets) 
         "Rest-break actions",
         "Controls available while a rest break is active.",
         &rest_postpone_rows,
-    );
-
-    let strict_mode = gtk::DropDown::from_strings(&["Off", "Shortcuts only", "Entire break"]);
-    strict_mode.set_selected(strict_mode_index(config.strict.mode));
-    let allow_postpone_during_lockout = gtk::Switch::builder()
-        .active(config.strict.allow_postpone_during_lockout)
-        .valign(gtk::Align::Center)
-        .build();
-    let inhibit_shortcuts = gtk::Switch::builder()
-        .active(config.strict.inhibit_shortcuts)
-        .valign(gtk::Align::Center)
-        .build();
-    let strict_group = settings_group(
-        "Strict mode",
-        "Control when a visible break may be dismissed.",
-        &[
-            settings_row(
-                "Mode",
-                "Allow actions immediately or lock them for the break.",
-                &strict_mode,
-            ),
-            settings_row(
-                "Postpone during lockout",
-                "Allow postponement before strict mode unlocks other controls.",
-                &allow_postpone_during_lockout,
-            ),
-            settings_row(
-                "Block desktop shortcuts",
-                "Temporarily inhibit compositor bindings during strict breaks.",
-                &inhibit_shortcuts,
-            ),
-        ],
     );
 
     let manual_resume = gtk::Switch::builder()
@@ -599,19 +585,10 @@ fn actions_page(config: &AppConfig) -> (gtk::ScrolledWindow, ActionPageWidgets) 
     );
 
     (
-        settings_page(&[
-            mini_group,
-            long_group,
-            rest_group,
-            completion_group,
-            strict_group,
-        ]),
+        settings_page(&[mini_group, long_group, rest_group, completion_group]),
         (
             mini_postpone,
             long_postpone,
-            strict_mode,
-            allow_postpone_during_lockout,
-            inhibit_shortcuts,
             manual_resume,
             completion_sound,
             rest_postpone,
@@ -619,13 +596,7 @@ fn actions_page(config: &AppConfig) -> (gtk::ScrolledWindow, ActionPageWidgets) 
     )
 }
 
-type DesktopPageWidgets = (
-    gtk::DropDown,
-    gtk::DropDown,
-    gtk::DropDown,
-    gtk::Switch,
-    gtk::Switch,
-);
+type DesktopPageWidgets = (gtk::DropDown, gtk::DropDown, gtk::Switch, gtk::Switch);
 
 fn desktop_page(config: &AppConfig) -> (gtk::ScrolledWindow, DesktopPageWidgets) {
     let display_mode = gtk::DropDown::from_strings(&[
@@ -652,9 +623,6 @@ fn desktop_page(config: &AppConfig) -> (gtk::ScrolledWindow, DesktopPageWidgets)
         );
     });
 
-    let pointer_mode =
-        gtk::DropDown::from_strings(&["Controls only", "Block all clicks", "Click through"]);
-    pointer_mode.set_selected(pointer_mode_index(config.display.pointer_mode));
     let show_message = gtk::Switch::builder()
         .active(config.content.show_message)
         .valign(gtk::Align::Center)
@@ -668,11 +636,6 @@ fn desktop_page(config: &AppConfig) -> (gtk::ScrolledWindow, DesktopPageWidgets)
                 "Controls monitor",
                 "Used when every monitor is dimmed.",
                 &content_selector,
-            ),
-            settings_row(
-                "Pointer input",
-                "Whether clicks reach applications below.",
-                &pointer_mode,
             ),
             settings_row(
                 "Exercise suggestion",
@@ -707,13 +670,7 @@ fn desktop_page(config: &AppConfig) -> (gtk::ScrolledWindow, DesktopPageWidgets)
 
     (
         settings_page(&[display_group, integration_group, advanced_group]),
-        (
-            display_mode,
-            content_selector,
-            pointer_mode,
-            show_message,
-            tray_enabled,
-        ),
+        (display_mode, content_selector, show_message, tray_enabled),
     )
 }
 
@@ -729,7 +686,7 @@ fn collaboration_page(config: &AppConfig) -> CollaborationControls {
     error_value.add_css_class("settings-error");
     let status_group = settings_group(
         "Room status",
-        "Connection state is refreshed from the running hyprbreathe daemon.",
+        "Connection state is refreshed from the running Vimutti daemon.",
         &[
             settings_row("Role", "Your role in the current room.", &role_value),
             settings_row(
@@ -793,7 +750,7 @@ fn collaboration_page(config: &AppConfig) -> CollaborationControls {
     );
 
     let join_entry = gtk::Entry::builder()
-        .placeholder_text("ws://host:8787/ws#hyprbreathe=...")
+        .placeholder_text("ws://host:8787/ws#vimutti=...")
         .width_chars(30)
         .max_width_chars(48)
         .build();
@@ -819,7 +776,7 @@ fn collaboration_page(config: &AppConfig) -> CollaborationControls {
 
     let leave_button = gtk::Button::with_label("Leave room");
     leave_button.add_css_class("destructive-action");
-    leave_button.set_sensitive(config.coop.mode != hyprbreathe_core::CoopMode::Off);
+    leave_button.set_sensitive(config.coop.mode != vimutti_core::CoopMode::Off);
     let leave_group = settings_group(
         "Leave collaboration",
         "Leaving clears the room secret and starts a fresh local schedule.",
@@ -1060,31 +1017,37 @@ fn load_coop_status() -> Result<CoopUiStatus, String> {
 }
 
 fn request_daemon(command: Command) -> Result<serde_json::Value, String> {
+    Ok(request_daemon_response(command)?
+        .data
+        .unwrap_or(serde_json::Value::Null))
+}
+
+fn request_daemon_response(command: Command) -> Result<vimutti_core::Response, String> {
     let runtime = IPC_RUNTIME.get_or_init(|| {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map(Mutex::new)
-            .map_err(|error| format!("Could not initialize co-op IPC: {error}"))
+            .map_err(|error| format!("IPC setup failed: {error}"))
     });
     let runtime = runtime.as_ref().map_err(Clone::clone)?;
     let runtime = runtime
         .lock()
-        .map_err(|_| "Co-op IPC became unavailable.".to_owned())?;
+        .map_err(|_| "Daemon IPC became unavailable.".to_owned())?;
     let response = runtime
         .block_on(async {
             tokio::time::timeout(
                 Duration::from_secs(2),
-                hyprbreathe_ipc::request(hyprbreathe_config::socket_path(), command),
+                vimutti_ipc::request(vimutti_config::socket_path(), command),
             )
             .await
         })
-        .map_err(|_| "The hyprbreathe daemon response timed out.".to_owned())?
-        .map_err(|error| format!("Could not contact the hyprbreathe daemon: {error}"))?;
+        .map_err(|_| "The Vimutti daemon response timed out.".to_owned())?
+        .map_err(|error| format!("Could not contact the Vimutti daemon: {error}"))?;
     if !response.ok {
         return Err(response.message);
     }
-    Ok(response.data.unwrap_or(serde_json::Value::Null))
+    Ok(response)
 }
 
 fn normalize_relay_input(input: &str) -> Result<String, String> {
@@ -1168,7 +1131,7 @@ fn parse_version(value: &str) -> Option<(u64, u64, u64)> {
     parts.next().is_none().then_some((major, minor, patch))
 }
 
-fn postpone_controls(rule: &hyprbreathe_core::PostponeRule) -> (PostponeWidgets, Vec<gtk::Box>) {
+fn postpone_controls(rule: &vimutti_core::PostponeRule) -> (PostponeWidgets, Vec<gtk::Box>) {
     let enabled = gtk::Switch::builder()
         .active(rule.enabled)
         .valign(gtk::Align::Center)
@@ -1201,7 +1164,7 @@ fn postpone_controls(rule: &hyprbreathe_core::PostponeRule) -> (PostponeWidgets,
 }
 
 fn update_postpone_rule(
-    rule: &mut hyprbreathe_core::PostponeRule,
+    rule: &mut vimutti_core::PostponeRule,
     widgets: &PostponeWidgets,
     field_name: &str,
 ) -> Result<(), String> {
@@ -1292,32 +1255,11 @@ fn parse_duration(entry: &gtk::Entry, field_name: &str) -> Result<DurationMs, St
 }
 
 fn save_and_reload(config: &AppConfig) -> Result<String, String> {
-    hyprbreathe_config::save(config).map_err(|error| error.to_string())?;
-    let executable = std::env::current_exe().map_err(|error| {
-        format!("Configuration was saved, but hyprbreathe could not reload: {error}")
-    })?;
-    let output = ProcessCommand::new(executable)
-        .arg("reload")
-        .output()
-        .map_err(|error| {
-            format!("Configuration was saved, but hyprbreathe could not reload: {error}")
-        })?;
-    if !output.status.success() {
-        let detail = String::from_utf8_lossy(&output.stderr);
-        let detail = detail.trim();
-        return Ok(if detail.is_empty() {
-            "Saved. Start the hyprbreathe daemon to apply the changes.".into()
-        } else {
-            format!("Saved, but the daemon did not reload: {detail}")
-        });
-    }
-    let message = String::from_utf8_lossy(&output.stdout);
-    let message = message.trim();
-    Ok(if message.is_empty() {
-        "Saved and reloaded.".into()
-    } else {
-        format!("Saved. {message}")
-    })
+    vimutti_config::save(config)
+        .map_err(|error| format!("Changes were not saved or applied. {error}"))?;
+    let response = request_daemon_response(Command::Reload)
+        .map_err(|error| format!("Saved, but changes were not applied. {error}"))?;
+    Ok(format!("Saved. {}", response.message))
 }
 
 fn set_status(label: &gtk::Label, message: &str, error: bool) {
@@ -1326,22 +1268,6 @@ fn set_status(label: &gtk::Label, message: &str, error: bool) {
         label.add_css_class("settings-error");
     } else {
         label.remove_css_class("settings-error");
-    }
-}
-
-fn strict_mode_index(value: StrictMode) -> u32 {
-    match value {
-        StrictMode::Off => 0,
-        StrictMode::Delay => 1,
-        StrictMode::Entire => 2,
-    }
-}
-
-fn strict_mode_from_index(value: u32) -> StrictMode {
-    match value {
-        0 => StrictMode::Off,
-        2 => StrictMode::Entire,
-        _ => StrictMode::Delay,
     }
 }
 
@@ -1403,22 +1329,6 @@ fn content_selector_from_index(value: u32) -> ContentSelector {
     }
 }
 
-fn pointer_mode_index(value: PointerMode) -> u32 {
-    match value {
-        PointerMode::Controls => 0,
-        PointerMode::Block => 1,
-        PointerMode::None => 2,
-    }
-}
-
-fn pointer_mode_from_index(value: u32) -> PointerMode {
-    match value {
-        0 => PointerMode::Controls,
-        2 => PointerMode::None,
-        _ => PointerMode::Block,
-    }
-}
-
 fn install_css() {
     let provider = gtk::CssProvider::new();
     provider.load_from_string(
@@ -1477,6 +1387,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn saving_without_a_daemon_reports_changes_not_applied() {
+        let directory = tempfile::tempdir().unwrap();
+        let output = ProcessCommand::new(std::env::current_exe().unwrap())
+            .args(["--exact", "tests::save_child", "--nocapture"])
+            .env("VIMUTTI_TEST_SAVE", "1")
+            .env("VIMUTTI_INSTANCE", "")
+            .env("XDG_CONFIG_HOME", directory.path())
+            .env("XDG_RUNTIME_DIR", directory.path())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+    }
+
+    #[test]
+    fn save_child() {
+        if std::env::var_os("VIMUTTI_TEST_SAVE").is_none() {
+            return;
+        }
+        let result = save_and_reload(&vimutti_config::defaults());
+        assert!(vimutti_config::config_path().exists());
+        let error = result.unwrap_err();
+        assert!(error.contains("changes were not applied"));
+    }
+
+    #[test]
     fn tailscale_hostnames_become_relay_urls() {
         assert_eq!(
             normalize_relay_input("lambda-1.example.ts.net:8787").unwrap(),
@@ -1486,7 +1426,7 @@ mod tests {
             normalize_relay_input("wss://breaks.example.net/custom").unwrap(),
             "wss://breaks.example.net/custom"
         );
-        assert!(normalize_relay_input("ws://host/ws#hyprbreathe=secret").is_err());
+        assert!(normalize_relay_input("ws://host/ws#vimutti=secret").is_err());
     }
 
     #[test]
@@ -1511,9 +1451,6 @@ mod tests {
             DisplayMode::DimAllContentOne,
         ] {
             assert_eq!(display_mode_from_index(display_mode_index(value)), value);
-        }
-        for value in [StrictMode::Off, StrictMode::Delay, StrictMode::Entire] {
-            assert_eq!(strict_mode_from_index(strict_mode_index(value)), value);
         }
         for value in [
             CompletionSound::WarmRise,

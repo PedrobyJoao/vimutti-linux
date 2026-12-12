@@ -8,33 +8,38 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use hyprbreathe_coop::{CoopAction, Invite};
-use hyprbreathe_core::{
-    BreakSessionId, Command, CompletionSound, CoopConfig, CoopMode, OverlayRequest, Response,
-};
-use hyprbreathe_ipc::{IPC_VERSION, IncomingRequest, Server};
-use hyprbreathe_platform_linux::{
-    DesktopState, EventSoundClient, HyprlandClient, LinuxClock, NotificationClient, PowerEvent,
-    StateStore, probe_wayland_globals, spawn_desktop_monitor, spawn_logind_monitor,
-};
-use hyprbreathe_scheduler::{Effect, Scheduler, SchedulerEvent, SchedulerStatus};
-use hyprbreathe_tray::{TrayAction, TrayController, TrayState};
 use tokio::{
     process::{Child, Command as TokioCommand},
     signal::unix::{SignalKind, signal},
     sync::mpsc,
     time::{Duration, Instant, interval},
 };
+use vimutti_coop::{CoopAction, Invite};
+use vimutti_core::{
+    BreakSessionId, Command, CompletionSound, CoopConfig, CoopMode, OverlayLaunch, OverlayRequest,
+    OverlaySettings, Response,
+};
+use vimutti_ipc::{IPC_VERSION, IncomingRequest, Server};
+use vimutti_platform_linux::{
+    DesktopState, EventSoundClient, HyprlandClient, LinuxClock, NotificationClient, PowerEvent,
+    SELF_EXECUTABLE, StateStore, probe_wayland_globals, spawn_desktop_monitor,
+    spawn_logind_monitor,
+};
+use vimutti_scheduler::{Effect, Scheduler, SchedulerEvent, SchedulerStatus};
+use vimutti_tray::{TrayAction, TrayController, TrayState};
 
 mod coop;
+
+#[cfg(test)]
+mod reload_tests;
 
 use coop::{AcceptedEvent, CoopRuntime};
 
 pub async fn run() -> Result<()> {
-    let instance = hyprbreathe_config::RuntimeInstance::current();
-    let mut config = hyprbreathe_config::load().context("load configuration")?;
-    let socket_path = hyprbreathe_config::socket_path();
-    let state_store = StateStore::new(hyprbreathe_config::state_path());
+    let instance = vimutti_config::RuntimeInstance::current();
+    let mut config = vimutti_config::load().context("load configuration")?;
+    let socket_path = vimutti_config::socket_path();
+    let state_store = StateStore::new(vimutti_config::state_path());
     let clock = LinuxClock;
     let now = clock.sample()?;
     let boot_id = clock.boot_id()?;
@@ -91,7 +96,7 @@ pub async fn run() -> Result<()> {
     }
     state_store.save(&scheduler.snapshot())?;
 
-    let notifications = NotificationClient::new(instance.name());
+    let notifications = NotificationClient::new(instance.display_name());
     let event_sounds = match EventSoundClient::new(&completion_sound_directory(instance)) {
         Ok(client) => Some(client),
         Err(error) => {
@@ -99,7 +104,7 @@ pub async fn run() -> Result<()> {
             None
         }
     };
-    let mut overlay = OverlaySupervisor::default();
+    let mut overlay = OverlaySupervisor::new(&config);
     apply_effects(
         if coop.holds_local_schedule() {
             Vec::new()
@@ -116,7 +121,7 @@ pub async fn run() -> Result<()> {
     .await;
 
     let (tray_sender, mut tray_receiver) = mpsc::unbounded_channel();
-    let mut tray = TrayController::new(tray_sender, instance.name());
+    let mut tray = TrayController::new(tray_sender, instance.name(), instance.display_name());
     let mut tray_enabled = config.tray.enabled;
     if let Err(error) = tray
         .set_enabled(tray_enabled, tray_state(scheduler.status(now)))
@@ -138,6 +143,7 @@ pub async fn run() -> Result<()> {
     let mut ticker = interval(Duration::from_millis(250));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut recent_requests: VecDeque<(uuid::Uuid, Response)> = VecDeque::new();
+    let mut config_reload_error = None;
     let mut terminate = signal(SignalKind::terminate()).context("install SIGTERM handler")?;
     let mut next_coop_publish = Instant::now();
     let mut next_checkpoint = Instant::now() + Duration::from_secs(5);
@@ -231,6 +237,7 @@ pub async fn run() -> Result<()> {
                     &state_store,
                     &mut scheduler,
                     &mut config,
+                    &mut config_reload_error,
                     &mut overlay,
                     &notifications,
                     event_sounds.as_ref(),
@@ -258,6 +265,7 @@ pub async fn run() -> Result<()> {
                             &state_store,
                             &mut scheduler,
                             &mut config,
+                            &mut config_reload_error,
                             &mut overlay,
                             &notifications,
                             event_sounds.as_ref(),
@@ -274,7 +282,7 @@ pub async fn run() -> Result<()> {
                     }
                     TrayAction::OpenSettings => {
                         if let Err(error) = spawn_settings().await {
-                            tracing::warn!(%error, "failed to open settings");
+                            tracing::warn!(error = %format_args!("{error:#}"), "failed to open settings");
                         }
                     }
                 }
@@ -353,6 +361,7 @@ pub async fn run() -> Result<()> {
                             &state_store,
                             &mut scheduler,
                             &mut config,
+                            &mut config_reload_error,
                             &mut overlay,
                             &notifications,
                             event_sounds.as_ref(),
@@ -411,14 +420,14 @@ pub async fn run() -> Result<()> {
     Ok(())
 }
 
-fn completion_sound_directory(instance: hyprbreathe_config::RuntimeInstance) -> PathBuf {
+fn completion_sound_directory(instance: vimutti_config::RuntimeInstance) -> PathBuf {
     match instance {
-        hyprbreathe_config::RuntimeInstance::Production => std::env::current_exe()
+        vimutti_config::RuntimeInstance::Production => std::env::current_exe()
             .ok()
             .and_then(|executable| installed_data_directory(&executable))
             .filter(|directory| directory.is_dir())
-            .unwrap_or_else(|| PathBuf::from("/usr/share/hyprbreathe")),
-        hyprbreathe_config::RuntimeInstance::Development => {
+            .unwrap_or_else(|| PathBuf::from("/usr/share/vimutti")),
+        vimutti_config::RuntimeInstance::Development => {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../platform-linux/assets")
         }
     }
@@ -428,12 +437,11 @@ fn installed_data_directory(executable: &Path) -> Option<PathBuf> {
     executable
         .parent()?
         .parent()
-        .map(|prefix| prefix.join("share/hyprbreathe"))
+        .map(|prefix| prefix.join("share/vimutti"))
 }
 
 async fn spawn_settings() -> Result<()> {
-    let executable = std::env::current_exe().context("resolve hyprbreathe executable")?;
-    let mut child = TokioCommand::new(executable)
+    let mut child = TokioCommand::new(SELF_EXECUTABLE)
         .arg("settings")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -454,7 +462,8 @@ async fn handle_request(
     clock: &LinuxClock,
     state_store: &StateStore,
     scheduler: &mut Scheduler,
-    config: &mut hyprbreathe_core::AppConfig,
+    config: &mut vimutti_core::AppConfig,
+    config_reload_error: &mut Option<String>,
     overlay: &mut OverlaySupervisor,
     notifications: &NotificationClient,
     event_sounds: Option<&EventSoundClient>,
@@ -470,6 +479,7 @@ async fn handle_request(
         state_store,
         scheduler,
         config,
+        config_reload_error,
         overlay,
         notifications,
         event_sounds,
@@ -510,7 +520,8 @@ async fn execute_command(
     clock: &LinuxClock,
     state_store: &StateStore,
     scheduler: &mut Scheduler,
-    config: &mut hyprbreathe_core::AppConfig,
+    config: &mut vimutti_core::AppConfig,
+    config_reload_error: &mut Option<String>,
     overlay: &mut OverlaySupervisor,
     notifications: &NotificationClient,
     event_sounds: Option<&EventSoundClient>,
@@ -531,7 +542,7 @@ async fn execute_command(
     match command {
         Command::Status => Ok((
             "status".into(),
-            Some(serde_json::to_value(scheduler.status(now))?),
+            Some(status_data(scheduler, now, config_reload_error)?),
         )),
         Command::Outputs => {
             let outputs = match HyprlandClient::from_env() {
@@ -541,14 +552,14 @@ async fn execute_command(
             Ok(("outputs".into(), Some(serde_json::to_value(outputs)?)))
         }
         Command::Doctor => {
-            let instance = hyprbreathe_config::RuntimeInstance::current();
+            let instance = vimutti_config::RuntimeInstance::current();
             let break_submap = instance.hyprland_submap();
             let hyprland = HyprlandClient::from_env().ok();
             let hyprland_current_submap = match &hyprland {
                 Some(client) => client.current_submap().await.ok(),
                 None => None,
             };
-            let hyprbreathe_submap_registered = match &hyprland {
+            let vimutti_submap_registered = match &hyprland {
                 Some(client) => client.submap_exists(break_submap).await.ok(),
                 None => None,
             };
@@ -564,15 +575,15 @@ async fn execute_command(
             };
             let report = serde_json::json!({
                 "instance": instance.name(),
-                "config_path": hyprbreathe_config::config_path(),
+                "config_path": vimutti_config::config_path(),
                 "state_path": state_store.path(),
-                "socket_path": hyprbreathe_config::socket_path(),
+                "socket_path": vimutti_config::socket_path(),
                 "wayland_display": std::env::var("WAYLAND_DISPLAY").ok(),
                 "hyprland_ipc": hyprland.as_ref().is_some_and(HyprlandClient::available),
                 "hyprland": {
                     "submap_fallback_enabled": config.hyprland.submap_fallback,
                     "current_submap": hyprland_current_submap,
-                    "hyprbreathe_submap_registered": hyprbreathe_submap_registered,
+                    "vimutti_submap_registered": vimutti_submap_registered,
                 },
                 "idle": {
                     "source": "hyprland-display-power-and-lock",
@@ -608,7 +619,7 @@ async fn execute_command(
                 room_token: Some(invite.room_token().into()),
                 disconnect_grace: config.coop.disconnect_grace,
             };
-            hyprbreathe_config::save(config)?;
+            vimutti_config::save(config)?;
             coop.reconfigure(config.coop.clone());
             Ok((
                 "co-op room created".into(),
@@ -626,7 +637,7 @@ async fn execute_command(
                 room_token: Some(invite.room_token().into()),
                 disconnect_grace: config.coop.disconnect_grace,
             };
-            hyprbreathe_config::save(config)?;
+            vimutti_config::save(config)?;
             coop.reconfigure(config.coop.clone());
             overlay.stop_any().await;
             Ok(("joining co-op room".into(), Some(coop.status_json())))
@@ -637,7 +648,7 @@ async fn execute_command(
                 disconnect_grace,
                 ..CoopConfig::default()
             };
-            hyprbreathe_config::save(config)?;
+            vimutti_config::save(config)?;
             coop.reconfigure(config.coop.clone());
             let effects = scheduler.reset_after_coop_disconnect(now);
             state_store.save(&scheduler.snapshot())?;
@@ -655,17 +666,44 @@ async fn execute_command(
         }
         Command::CoopStatus => Ok(("co-op status".into(), Some(coop.status_json()))),
         Command::Reload => {
-            let updated = hyprbreathe_config::load()?;
             let previous_coop = config.coop.clone();
-            scheduler.replace_config(updated.clone(), now);
+            let prepared: Result<_> = (|| {
+                let updated = vimutti_config::load()?;
+                let mut candidate = scheduler.clone();
+                candidate.replace_config(updated.clone(), now);
+                let effects = if updated.coop != previous_coop
+                    && previous_coop.mode == CoopMode::Guest
+                    && updated.coop.mode != CoopMode::Guest
+                {
+                    candidate.reset_after_coop_disconnect(now)
+                } else {
+                    Vec::new()
+                };
+                // Commit only once validation and persistence succeed.
+                // A failed save must not change live rules or overlays.
+                state_store.save(&candidate.snapshot())?;
+                Ok((updated, candidate, effects))
+            })();
+            let (updated, candidate, effects) = match prepared {
+                Ok(prepared) => prepared,
+                Err(error) => {
+                    let message = format!(
+                        "Changes were not applied; previous settings \
+                         remain active. {error}"
+                    );
+                    *config_reload_error = Some(message.clone());
+                    anyhow::bail!(message);
+                }
+            };
+            *scheduler = candidate;
             *config = updated;
+            overlay.settings = OverlaySettings::from(&*config);
+            *config_reload_error = None;
             if config.coop != previous_coop {
-                let was_guest = previous_coop.mode == CoopMode::Guest;
                 coop.reconfigure(config.coop.clone());
                 if config.coop.mode == CoopMode::Guest {
                     overlay.stop_any().await;
-                } else if was_guest {
-                    let effects = scheduler.reset_after_coop_disconnect(now);
+                } else {
                     apply_effects(
                         effects,
                         overlay,
@@ -678,7 +716,6 @@ async fn execute_command(
                     .await;
                 }
             }
-            state_store.save(&scheduler.snapshot())?;
             let message = if scheduler.has_pending_config() {
                 "configuration reloaded; schedules, Enough, or daily \
                  lock changes queued for next local midnight; \
@@ -710,10 +747,24 @@ async fn execute_command(
             .await;
             Ok((
                 command_message(command).into(),
-                Some(serde_json::to_value(scheduler.status(now))?),
+                Some(status_data(scheduler, now, config_reload_error)?),
             ))
         }
     }
+}
+
+fn status_data(
+    scheduler: &Scheduler,
+    now: vimutti_core::ClockSample,
+    reload_error: &Option<String>,
+) -> Result<serde_json::Value> {
+    let mut data = serde_json::to_value(scheduler.status(now))?;
+    let configuration = vimutti_core::ConfigurationStatus {
+        reload_error: reload_error.clone(),
+        pending: scheduler.has_pending_config(),
+    };
+    data["configuration"] = serde_json::to_value(configuration)?;
+    Ok(data)
 }
 
 fn tray_state(status: SchedulerStatus) -> TrayState {
@@ -758,7 +809,7 @@ impl HyprlandShortcutGuard {
         }
     }
 
-    async fn initialize(&mut self, config: &hyprbreathe_core::AppConfig) {
+    async fn initialize(&mut self, config: &vimutti_core::AppConfig) {
         if !submap_fallback_available(config) {
             return;
         }
@@ -767,18 +818,18 @@ impl HyprlandShortcutGuard {
             return;
         };
         match client.reset_submap_if_active(self.submap).await {
-            Ok(true) => tracing::warn!("reset stale hyprbreathe Hyprland submap"),
+            Ok(true) => tracing::warn!("reset stale vimutti Hyprland submap"),
             Ok(false) => {}
             Err(error) => tracing::warn!(%error, "failed to inspect stale Hyprland submap"),
         }
         if let Err(error) = client.ensure_submap(self.submap).await {
-            tracing::warn!(%error, "failed to register hyprbreathe Hyprland submap");
+            tracing::warn!(%error, "failed to register vimutti Hyprland submap");
         }
     }
 
     async fn reconcile(
         &mut self,
-        config: &hyprbreathe_core::AppConfig,
+        config: &vimutti_core::AppConfig,
         inhibit_shortcuts: bool,
         status: &SchedulerStatus,
     ) {
@@ -807,7 +858,7 @@ impl HyprlandShortcutGuard {
             return;
         };
         if let Err(error) = client.ensure_submap(self.submap).await {
-            tracing::warn!(%error, "failed to register hyprbreathe Hyprland submap");
+            tracing::warn!(%error, "failed to register vimutti Hyprland submap");
             return;
         }
         let current = match client.current_submap().await {
@@ -827,9 +878,9 @@ impl HyprlandShortcutGuard {
         match client.set_submap(self.submap).await {
             Ok(()) => {
                 self.blocking = true;
-                tracing::info!("entered hyprbreathe Hyprland submap");
+                tracing::info!("entered vimutti Hyprland submap");
             }
-            Err(error) => tracing::warn!(%error, "failed to enter hyprbreathe Hyprland submap"),
+            Err(error) => tracing::warn!(%error, "failed to enter vimutti Hyprland submap"),
         }
     }
 
@@ -853,8 +904,8 @@ impl HyprlandShortcutGuard {
                 client.set_submap("reset").await
             };
             match result {
-                Ok(()) => tracing::info!("left hyprbreathe Hyprland submap"),
-                Err(error) => tracing::warn!(%error, "failed to leave hyprbreathe Hyprland submap"),
+                Ok(()) => tracing::info!("left vimutti Hyprland submap"),
+                Err(error) => tracing::warn!(%error, "failed to leave vimutti Hyprland submap"),
             }
         }
         self.blocking = false;
@@ -863,14 +914,14 @@ impl HyprlandShortcutGuard {
     }
 }
 
-fn submap_fallback_available(config: &hyprbreathe_core::AppConfig) -> bool {
+fn submap_fallback_available(config: &vimutti_core::AppConfig) -> bool {
     config.hyprland.enabled && config.hyprland.submap_fallback
 }
 
 fn persist_if_changed(
     state_store: &StateStore,
     scheduler: &Scheduler,
-    previous: &hyprbreathe_scheduler::Snapshot,
+    previous: &vimutti_scheduler::Snapshot,
 ) -> Result<()> {
     if &scheduler.snapshot() != previous {
         state_store.save(&scheduler.snapshot())?;
@@ -893,7 +944,7 @@ async fn apply_effects(
         match effect {
             Effect::StartEnoughOverlay(spec) => {
                 if let Err(error) = overlay.start(OverlayRequest::Enough(spec)).await {
-                    tracing::error!(%error, "Enough overlay failed");
+                    tracing::error!(error = %format_args!("{error:#}"), "Enough overlay failed");
                     pending.push_back(Effect::Notify {
                         summary: "Enough overlay unavailable".into(),
                         body: "Retrying; check the user journal.".into(),
@@ -903,7 +954,7 @@ async fn apply_effects(
             Effect::RequestPoweroff { session_id } => {
                 let result = tokio::time::timeout(
                     Duration::from_secs(10),
-                    hyprbreathe_platform_linux::request_poweroff(),
+                    vimutti_platform_linux::request_poweroff(),
                 )
                 .await;
                 let error = match result {
@@ -949,11 +1000,11 @@ async fn apply_effects(
             }
             Effect::StartOverlay(spec) => {
                 if let Err(error) = overlay.start(OverlayRequest::Break(spec)).await {
-                    tracing::error!(%error, "overlay failed to start");
+                    tracing::error!(error = %format_args!("{error:#}"), "overlay failed to start");
                     let _ = notifications
                         .notify(
                             "Break overlay unavailable",
-                            "The break timer is still running. Check hyprbreathe doctor and the user journal.",
+                            "The break timer is still running. Check vimutti doctor and the user journal.",
                         )
                         .await;
                 }
@@ -969,20 +1020,26 @@ async fn apply_effects(
 struct OverlaySupervisor {
     active: Option<(OverlayRequest, Child)>,
     retry: Option<(Instant, OverlayRequest)>,
-    command: fn(&OverlayRequest) -> Result<TokioCommand>,
+    settings: OverlaySettings,
+    command: fn(&OverlayLaunch) -> Result<TokioCommand>,
 }
 
 impl Default for OverlaySupervisor {
     fn default() -> Self {
-        Self {
-            active: None,
-            retry: None,
-            command: overlay_command,
-        }
+        Self::new(&vimutti_config::defaults())
     }
 }
 
 impl OverlaySupervisor {
+    fn new(config: &vimutti_core::AppConfig) -> Self {
+        Self {
+            active: None,
+            retry: None,
+            settings: OverlaySettings::from(config),
+            command: overlay_command,
+        }
+    }
+
     async fn start(&mut self, request: OverlayRequest) -> Result<()> {
         self.stop_any().await;
         let result = self.launch(&request).await;
@@ -991,7 +1048,11 @@ impl OverlaySupervisor {
     }
 
     async fn launch(&mut self, request: &OverlayRequest) -> Result<()> {
-        let child = (self.command)(request)?
+        let launch = OverlayLaunch {
+            request: request.clone(),
+            settings: self.settings.clone(),
+        };
+        let child = (self.command)(&launch)?
             .spawn()
             .context("spawn overlay child")?;
         self.active = Some((request.clone(), child));
@@ -1018,7 +1079,7 @@ impl OverlaySupervisor {
         if let Some(request) = self.take_due_retry(Instant::now()) {
             let result = self.launch(&request).await;
             if let Err(error) = &result {
-                tracing::warn!(%error, "Enough overlay retry failed");
+                tracing::warn!(error = %format_args!("{error:#}"), "Enough overlay retry failed");
             }
             self.record_launch(request, result.is_ok(), Instant::now());
         }
@@ -1069,14 +1130,13 @@ impl OverlaySupervisor {
     }
 }
 
-fn overlay_command(request: &OverlayRequest) -> Result<TokioCommand> {
-    let executable = std::env::current_exe()?;
-    let serialized = serde_json::to_string(request)?;
+fn overlay_command(launch: &OverlayLaunch) -> Result<TokioCommand> {
+    let serialized = serde_json::to_string(launch)?;
     let wayland_display = overlay_wayland_display()?;
-    let mut command = TokioCommand::new(executable);
+    let mut command = TokioCommand::new(SELF_EXECUTABLE);
     command
         .arg("overlay")
-        .env("HYPRBREATHE_OVERLAY_SPEC", serialized)
+        .env("VIMUTTI_OVERLAY_SPEC", serialized)
         .env("WAYLAND_DISPLAY", &wayland_display)
         .env("XDG_SESSION_TYPE", "wayland")
         .stdin(Stdio::null())
@@ -1170,20 +1230,92 @@ pub fn socket_exists(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::net::UnixListener;
+    use std::os::unix::{fs::MetadataExt, net::UnixListener};
 
     use super::*;
 
     fn enough_request() -> OverlayRequest {
-        OverlayRequest::Enough(hyprbreathe_core::EnoughOverlaySpec {
+        OverlayRequest::Enough(vimutti_core::EnoughOverlaySpec {
             session_id: BreakSessionId::new(),
-            poweroff_countdown: hyprbreathe_core::DurationMs(180_000),
+            poweroff_countdown: vimutti_core::DurationMs(180_000),
             deadline_boot_ms: None,
             error: None,
         })
     }
 
-    fn test_overlay_command(_: &OverlayRequest) -> Result<TokioCommand> {
+    const REPLACED_EXECUTABLE_TEST: &str = "tests::replaced_executable_child";
+    const EXECUTABLE_IDENTITY_TEST: &str = "tests::report_executable_inode";
+    const COPIED_EXECUTABLE_ENV: &str = "VIMUTTI_TEST_COPIED_EXECUTABLE";
+
+    #[test]
+    fn overlay_launcher_uses_running_build_after_executable_is_replaced() {
+        let directory = tempfile::tempdir().unwrap();
+        let executable = directory
+            .path()
+            .canonicalize()
+            .unwrap()
+            .join("daemon-tests");
+        fs::copy(std::env::current_exe().unwrap(), &executable).unwrap();
+        let replacement = executable.with_extension("replacement");
+        // Copy a runnable replacement with a different inode, as with a rebuild.
+        fs::copy(&executable, &replacement).unwrap();
+
+        let output = std::process::Command::new(&executable)
+            .args(["--exact", REPLACED_EXECUTABLE_TEST])
+            .env(COPIED_EXECUTABLE_ENV, &executable)
+            .env("WAYLAND_DISPLAY", "unused-test-display")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+        assert!(!replacement.exists(), "the copied test did not run");
+    }
+
+    #[tokio::test]
+    async fn replaced_executable_child() {
+        let Some(executable) = std::env::var_os(COPIED_EXECUTABLE_ENV).map(PathBuf::from) else {
+            return;
+        };
+        assert_eq!(std::env::current_exe().unwrap(), executable);
+        let original_inode = fs::metadata("/proc/self/exe").unwrap().ino();
+        // Replacing the file from inside the copied test needs no timing or IPC.
+        fs::rename(executable.with_extension("replacement"), &executable).unwrap();
+        assert_ne!(fs::metadata(&executable).unwrap().ino(), original_inode);
+
+        let mut command = overlay_command(&OverlayLaunch {
+            request: enough_request(),
+            settings: OverlaySettings::from(&vimutti_config::defaults()),
+        })
+        .unwrap();
+        // Run the production command on the test executable; `overlay` is just a test filter.
+        let output = command
+            .args(["--exact", EXECUTABLE_IDENTITY_TEST, "--nocapture"])
+            .stdout(Stdio::piped())
+            .output()
+            .await
+            .unwrap_or_else(|error| panic!("failed to execute {command:?}: {error}"));
+        assert!(output.status.success(), "identity test failed: {output:?}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let expected = format!("executable inode: {original_inode}");
+        assert!(
+            stdout.lines().any(|line| line.ends_with(&expected)),
+            "expected {expected}, got:\n{stdout}"
+        );
+    }
+
+    #[test]
+    fn report_executable_inode() {
+        if std::env::var_os(COPIED_EXECUTABLE_ENV).is_some() {
+            let inode = fs::metadata("/proc/self/exe").unwrap().ino();
+            println!("executable inode: {inode}");
+        }
+    }
+
+    fn test_command(_: &OverlayLaunch) -> Result<TokioCommand> {
         let mut command = TokioCommand::new(std::env::current_exe()?);
         // List tests only: no GTK, daemon, or shutdown execution.
         command
@@ -1193,7 +1325,7 @@ mod tests {
         Ok(command)
     }
 
-    fn failed_overlay_command(_: &OverlayRequest) -> Result<TokioCommand> {
+    fn failed_command(_: &OverlayLaunch) -> Result<TokioCommand> {
         anyhow::bail!("simulated overlay launch failure")
     }
 
@@ -1267,9 +1399,9 @@ mod tests {
 
     #[tokio::test]
     async fn acknowledgment_replaces_retry_and_midnight_cancels_it() {
-        use hyprbreathe_core::{ClockSample, DurationMs};
+        use vimutti_core::{ClockSample, DurationMs};
 
-        let mut config = hyprbreathe_config::defaults();
+        let mut config = vimutti_config::defaults();
         config.enough.enabled = true;
         config.enough.limit = DurationMs(1);
         config.enough.poweroff_countdown = DurationMs(200);
@@ -1288,7 +1420,7 @@ mod tests {
         };
         let session_id = prompt.session_id;
         let mut supervisor = OverlaySupervisor {
-            command: failed_overlay_command,
+            command: failed_command,
             ..Default::default()
         };
         supervisor
@@ -1299,7 +1431,7 @@ mod tests {
 
         // Run the scheduler's real acknowledgment effects. A harmless
         // child substitutes only for the external GTK executable.
-        supervisor.command = test_overlay_command;
+        supervisor.command = test_command;
         let effects = scheduler
             .handle_command(&Command::AcknowledgeEnough { session_id }, now)
             .unwrap();
@@ -1314,7 +1446,7 @@ mod tests {
 
         // A failed replacement must stop the old child and retain the
         // popup, not revert to the same-ID acknowledgment prompt.
-        supervisor.command = failed_overlay_command;
+        supervisor.command = failed_command;
         supervisor.start(request.clone()).await.unwrap_err();
         assert!(supervisor.active.is_none());
         assert_eq!(supervisor.retry.as_ref().unwrap().1, request);
@@ -1345,17 +1477,15 @@ mod tests {
     #[test]
     fn installed_data_directory_follows_the_executable_prefix() {
         assert_eq!(
-            installed_data_directory(Path::new("/nix/store/hash-hyprbreathe/bin/hyprbreathe")),
-            Some(PathBuf::from(
-                "/nix/store/hash-hyprbreathe/share/hyprbreathe"
-            ))
+            installed_data_directory(Path::new("/nix/store/hash-vimutti/bin/vimutti")),
+            Some(PathBuf::from("/nix/store/hash-vimutti/share/vimutti"))
         );
     }
 
     #[test]
     fn discovers_the_only_live_wayland_socket() {
         let runtime_dir = std::env::temp_dir().join(format!(
-            "hyprbreathe-wayland-discovery-{}",
+            "vimutti-wayland-discovery-{}",
             uuid::Uuid::new_v4()
         ));
         fs::create_dir(&runtime_dir).unwrap();

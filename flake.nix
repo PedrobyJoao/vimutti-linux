@@ -17,18 +17,18 @@
           pkgs = import nixpkgs { inherit system; };
         in
         {
-          hyprbreathe = pkgs.callPackage ./packaging/nix/package.nix { };
-          hyprbreathe-relay = pkgs.callPackage ./packaging/nix/relay.nix { };
+          vimutti = pkgs.callPackage ./packaging/nix/package.nix { };
+          vimutti-relay = pkgs.callPackage ./packaging/nix/relay.nix { };
         };
     in
     {
       packages = forAllSystems (system: {
-        inherit (packagesFor system) hyprbreathe hyprbreathe-relay;
-        default = self.packages.${system}.hyprbreathe;
+        inherit (packagesFor system) vimutti vimutti-relay;
+        default = self.packages.${system}.vimutti;
       });
 
       checks = forAllSystems (system: {
-        inherit (self.packages.${system}) hyprbreathe hyprbreathe-relay;
+        inherit (self.packages.${system}) vimutti vimutti-relay;
       });
 
       devShells = forAllSystems (
@@ -38,7 +38,7 @@
         in
         {
           default = pkgs.mkShell {
-            inputsFrom = [ self.packages.${system}.hyprbreathe ];
+            inputsFrom = [ self.packages.${system}.vimutti ];
             packages = with pkgs; [
               cargo
               clippy
@@ -52,13 +52,13 @@
       );
 
       overlays.default = final: _prev: {
-        hyprbreathe = final.callPackage ./packaging/nix/package.nix { };
-        hyprbreathe-relay = final.callPackage ./packaging/nix/relay.nix { };
+        vimutti = final.callPackage ./packaging/nix/package.nix { };
+        vimutti-relay = final.callPackage ./packaging/nix/relay.nix { };
       };
 
       nixosModules = {
-        hyprbreathe = import ./packaging/nix/module.nix { inherit self; };
-        default = self.nixosModules.hyprbreathe;
+        vimutti = import ./packaging/nix/module.nix { inherit self; };
+        default = self.nixosModules.vimutti;
       };
 
       formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixfmt);
