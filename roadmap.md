@@ -24,13 +24,10 @@ v0.3.0:
 - [x] weekly schedule with different timers
 - [x] fix: overlay rereads invalid configuration
 - [x] fix: rebuild invalidates the daemon’s executable path
-- [ ] remove old configs
-  - [ ] startup?
-- [ ] remove <reminder> after <n> <other_reminders>
-- [x] remove postpone cmd
-- [x] remove strict option
-- [ ] docs: remove unnecessary things
-  - [ ] docs: which coop docs to keep
+- [x] remove postpone cmd, strict opt, startup opt
+- [x] remove <reminder> after <n> <other_reminders>
+- [x] docs: remove unnecessary things
+  - [x] docs: which coop docs to keep
 - [x] change name to Vimutti
 - [x] another repo
 
@@ -63,9 +60,10 @@ v0.3.1:
 
 v0.3.2:
 
+- [ ] publish in pkg managers
+- [ ] AUR publish
 - [ ] decide about messages defaults
 - [ ] lol rust builds takes an eternity, solves that or another pl?
-- [ ] AUR publish auth
 - [ ] docs: recommend not having cellphone near you to not be a
       fallback
 - [ ] homemanager module

@@ -181,9 +181,9 @@ jobs:
             dist/arch/.SRCINFO \
             --clobber
 
-      - name: Publish AUR package
-        if: ${{ steps.release.outputs.release_created == 'true' }}
-        env:
-          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
-          RELEASE_TAG: ${{ steps.release.outputs.tag_name }}
-        run: scripts/publish-aur.sh "$RELEASE_TAG"
+      # - name: Publish AUR package
+      #   if: ${{ steps.release.outputs.release_created == 'true' }}
+      #   env:
+      #     AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+      #     RELEASE_TAG: ${{ steps.release.outputs.tag_name }}
+      #   run: scripts/publish-aur.sh "$RELEASE_TAG"
