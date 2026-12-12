@@ -37,7 +37,7 @@ See the [roadmap](roadmap.md) for visibility on features.
 
 ## Install
 
-TODO: publishe in pkg managers
+TODO: publish in pkg managers
 
 For now, build from source if not using nix.
 
