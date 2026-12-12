@@ -2,7 +2,7 @@
 pkgbase = vimutti
 	pkgdesc = Wayland-native break reminder with multi-monitor overlays
 # x-release-please-start-version
-	pkgver = 0.2.0
+	pkgver = 0.3.0
 # x-release-please-end
 	pkgrel = 1
 	url = https://github.com/PedrobyJoao/vimutti-linux
