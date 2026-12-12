@@ -261,20 +261,6 @@ pub struct RecoveryConfig {
     pub missed_break: MissedBreakPolicy,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum FullscreenBehavior {
-    Show,
-    NotifyOnly,
-    Postpone,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FullscreenConfig {
-    pub behavior: FullscreenBehavior,
-    pub max_delay: DurationMs,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HyprlandConfig {
     pub enabled: bool,
@@ -350,7 +336,6 @@ pub struct AppConfig {
     pub display: DisplayConfig,
     pub content: ContentConfig,
     pub recovery: RecoveryConfig,
-    pub fullscreen: FullscreenConfig,
     pub hyprland: HyprlandConfig,
     #[serde(default)]
     pub tray: TrayConfig,

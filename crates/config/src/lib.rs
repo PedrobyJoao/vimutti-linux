@@ -13,7 +13,6 @@ use vimutti_core::{CompletionConfig, CompletionSound};
 use vimutti_core::{ContentConfig, ContentSelector};
 use vimutti_core::{CoopConfig, CoopMode};
 use vimutti_core::{DisplayConfig, DisplayMode};
-use vimutti_core::{FullscreenBehavior, FullscreenConfig};
 use vimutti_core::{HyprlandConfig, LoggingConfig, TrayConfig};
 use vimutti_core::{KeyboardMode, Layer, PointerMode};
 use vimutti_core::{MissedBreakPolicy, RecoveryConfig};
@@ -187,10 +186,6 @@ pub fn defaults() -> AppConfig {
         recovery: RecoveryConfig {
             wake_grace: DurationMs::from_millis(3 * 1_000),
             missed_break: MissedBreakPolicy::ShowOnce,
-        },
-        fullscreen: FullscreenConfig {
-            behavior: FullscreenBehavior::Show,
-            max_delay: DurationMs::from_millis(10 * 60 * 1_000),
         },
         hyprland: HyprlandConfig {
             enabled: true,
@@ -406,11 +401,6 @@ fn validate_effective(config: &AppConfig) -> Result<(), ConfigError> {
             "display.dim_color must be a #RRGGBB value".into(),
         ));
     }
-    if config.fullscreen.behavior != FullscreenBehavior::Show {
-        return Err(ConfigError::Validation(
-            "only fullscreen.behavior = \"show\" is supported in this release".into(),
-        ));
-    }
     if !matches!(
         config.logging.level.as_str(),
         "error" | "warn" | "info" | "debug" | "trace"
@@ -602,13 +592,6 @@ mod tests {
         assert!(validate(&config).is_err());
         config.enough.limit = DurationMs(1);
         config.enough.poweroff_countdown = DurationMs(0);
-        assert!(validate(&config).is_err());
-    }
-
-    #[test]
-    fn unsupported_fullscreen_policy_is_rejected() {
-        let mut config = defaults();
-        config.fullscreen.behavior = FullscreenBehavior::Postpone;
         assert!(validate(&config).is_err());
     }
 

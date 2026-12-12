@@ -64,10 +64,6 @@ keyboard_mode = "on-demand" # shortcut inhibition uses exclusive focus while act
 wake_grace = "3s"
 missed_break = "show-once"
 
-[fullscreen]
-behavior = "show" # show is the dependable MVP behavior
-max_delay = "10m"
-
 [hyprland]
 enabled = true
 submap_fallback = true # enforce blocking through a temporary Hyprland submap
